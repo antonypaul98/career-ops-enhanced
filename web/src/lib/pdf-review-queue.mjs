@@ -72,8 +72,10 @@ function inspect(root, row, findReportFile) {
     throw Error("Job report evidence missing");
   const reportFile = findReportFile(report);
   if (typeof reportFile !== "string") throw Error("Job report not found");
-  const rel = path.relative(root, path.resolve(reportFile));
-  if (!within(root, path.resolve(reportFile)) || !sourceMatches(root, rel, snapshot.jd_sha256))
+  // Resolve directory aliases like the root, retaining safeFile's leaf-symlink check.
+  const reportPath = path.join(fs.realpathSync(path.dirname(reportFile)), path.basename(reportFile));
+  const rel = path.relative(root, reportPath);
+  if (!within(root, reportPath) || !sourceMatches(root, rel, snapshot.jd_sha256))
     throw Error("Job report changed");
 
   return {

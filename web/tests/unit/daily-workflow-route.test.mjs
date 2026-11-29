@@ -173,6 +173,7 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
 
   let reportNum;
   let reportFile;
+  let applicationNum;
   let trackerAfterEvaluation;
   await t.test('validated evaluation uses real reservation and canonical merge, then returns its score', async () => {
     setBehavior('valid');
@@ -191,8 +192,11 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
     assert.equal(fs.readFileSync(reportFile, 'utf8'), report);
     assert.match(path.basename(reportFile), new RegExp('^' + reportNum + '-example-co-\\d{4}-\\d{2}-\\d{2}\\.md$'));
     const additions = files(local('batch/tracker-additions/merged'));
-    assert.equal(additions.length, 1, 'Real merge-tracker must archive the processed TSV');
-    assert.match(fs.readFileSync(additions[0], 'utf8'), /\tEvaluated\t2\.5\/5\t/);
+    assert.equal(additions.length, 2, 'Real merge-tracker must archive the processed TSV and its source guard');
+    const archivedTsv = additions.find(file => file.endsWith('.tsv'));
+    assert.ok(archivedTsv);
+    assert.ok(additions.includes(archivedTsv + '.sources.json'));
+    assert.match(fs.readFileSync(archivedTsv, 'utf8'), /\tEvaluated\t2\.5\/5\t/);
     assert.equal(fs.existsSync(local('applications.md')), false, 'Only canonical data/applications.md may be created');
     trackerAfterEvaluation = fs.readFileSync(local('data/applications.md'), 'utf8');
     assert.match(trackerAfterEvaluation, /\.\.\/reports\//, 'Canonical merge must make report links tracker-relative');
@@ -201,6 +205,28 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
     assert.equal(applications[0].score, '2.5/5');
     assert.equal(applications[0].status, 'Evaluated');
     assert.equal(applications[0].pdf, '❌');
+    applicationNum = applications[0].n;
+    assert.equal(String(applicationNum), '1');
+
+    // The dashboard starts a PDF by tracker row id. Re-evaluation keeps that
+    // row but links a new report, so the two ids must remain distinct below.
+    const reevaluated = await run();
+    assert.ok(!reevaluated.events.some(event => event.type === 'error'), reevaluated.raw + '\n' + logs);
+    const updated = reevaluated.events.find(event => event.type === 'done')?.evaluation;
+    assert.ok(updated, reevaluated.raw + '\n' + logs);
+    assert.equal(updated.reportNum, '002');
+    reportNum = updated.reportNum;
+    assert.deepEqual(updated, { score: metadata.score, note: metadata.note, reportNum });
+    const currentReports = files(local('reports'));
+    assert.equal(currentReports.length, 2, 'Both completed evaluations survive without reservation sentinels');
+    reportFile = currentReports.find(file => path.basename(file).startsWith(reportNum + '-'));
+    assert.ok(reportFile);
+    const current = (await pipeline()).applications;
+    assert.equal(current.length, 1, 'Re-evaluation updates the existing posting, never duplicates it');
+    assert.equal(current[0].n, applicationNum);
+    assert.match(current[0].report, /\[002\]\(.*\/002-/);
+    assert.equal(current[0].pdf, '❌');
+    trackerAfterEvaluation = fs.readFileSync(local('data/applications.md'), 'utf8');
     noSubmission();
   });
   assert.ok(reportNum, 'A successful evaluation is required for the PDF acceptance');
@@ -230,7 +256,7 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
 
   await t.test('unsupported C05 wording cannot mark the tracker or publish a PDF', async () => {
     setBehavior('pdf-unsupported');
-    const { events, raw } = await run('pdf', reportNum);
+    const { events, raw } = await run('pdf', applicationNum);
     assert.ok(events.some(event => event.type === 'error'), raw);
     assert.ok(!events.some(event => event.type === 'done'), raw);
     assert.equal(files(local('output')).filter(file => file.endsWith('.pdf')).length, 0);
@@ -241,7 +267,7 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
   let pdfBytes;
   await t.test('bound C05 proposal renders a real Playwright PDF and enters the read-only queue', async () => {
     setBehavior('pdf-valid');
-    const { events, raw } = await run('pdf', reportNum);
+    const { events, raw } = await run('pdf', applicationNum);
     assert.ok(!events.some(event => event.type === 'error'), raw + '\n' + logs);
     assert.ok(events.some(event => event.type === 'done'), raw + '\n' + logs);
     const pdfs = files(local('output')).filter(file => file.endsWith('.pdf'));
@@ -255,6 +281,8 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
     assert.match(evidence.snapshot.authority_sha256, /^[a-f0-9]{64}$/);
     const indexed = fs.readFileSync(local('data/pdf-index.tsv'), 'utf8');
     assert.ok(indexed.includes(path.relative(f.root, pdfFile)));
+    assert.match(indexed, /^002\t/m, 'PDF index uses the linked report, not tracker row 1');
+    assert.doesNotMatch(indexed, /^(?:1|001)\t/m);
     const before = sha256(fs.readFileSync(local('data/applications.md')));
     const review = await fetch(base + '/api/review-pdf?n=' + reportNum);
     assert.equal(review.status, 200);
@@ -269,6 +297,8 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
     assert.ok(page.includes('/api/review-pdf?n=' + reportNum));
     assert.equal(sha256(fs.readFileSync(local('data/applications.md'))), before, 'Review GETs must never mutate the tracker');
     const { applications } = await pipeline();
+    assert.equal(applications[0].n, applicationNum);
+    assert.match(applications[0].report, /\[002\]\(.*\/002-/);
     assert.equal(applications[0].status, 'Evaluated');
     assert.equal(applications[0].pdf, '✅');
     assert.equal(applications[0].score, '2.5/5');

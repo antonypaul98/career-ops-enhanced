@@ -64,6 +64,49 @@ test("indexed candidate-bound PDF is available for read-only inspection, never a
   assert.equal(rows[0].readiness_input, undefined);
 });
 
+test("a report reached through a data-root alias remains source-verified", t => {
+  const f = fixture(t);
+  const aliases = fs.mkdtempSync(path.join(os.tmpdir(), "career-ops-pdf-review-alias-"));
+  t.after(() => fs.rmSync(aliases, { recursive: true, force: true, maxRetries: 5 }));
+  const alias = path.join(aliases, "data-root");
+  fs.symlinkSync(f.root, alias, "dir");
+  const finder = n => {
+    const file = f.finder(n);
+    return file ? path.join(alias, path.relative(f.root, file)) : null;
+  };
+  for (const root of [f.root, alias]) {
+    const rows = readPdfReviewQueue(root, path.join(alias, "data/pdf-index.tsv"), finder);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].status, "ready_for_review");
+    assert.equal(rows[0].filePath, f.pdfFile);
+  }
+});
+
+test("a report directory symlink outside the data root is rejected even when its checksum matches", t => {
+  const f = fixture(t);
+  const outside = fixture(t);
+  const alias = path.join(f.root, "outside-reports");
+  fs.symlinkSync(path.join(outside.root, "reports"), alias, "dir");
+  const finder = n => {
+    const file = outside.finder(n);
+    return file ? path.join(alias, path.basename(file)) : null;
+  };
+  const rows = readPdfReviewQueue(f.root, f.index, finder);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, "invalid");
+  assert.equal(rows[0].filePath, undefined);
+});
+
+test("a report file symlink remains rejected when its target is inside the data root", t => {
+  const f = fixture(t);
+  const alias = path.join(f.root, "reports", "linked-report.md");
+  fs.symlinkSync(f.finder("001"), alias);
+  const rows = readPdfReviewQueue(f.root, f.index, () => alias);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, "invalid");
+  assert.equal(rows[0].filePath, undefined);
+});
+
 test("changed PDF, HTML, candidate authority, or source report cannot be reviewed as verified", t => {
   const cases = [
     ["output/c05-fictional/resume.pdf", "%PDF-1.4\nCHANGED"],

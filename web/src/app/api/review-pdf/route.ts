@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import { createHash } from "node:crypto";
-import { careerOpsRoot, findReportFile } from "@/lib/career-ops";
+import { careerOpsRoot } from "@/lib/career-ops";
 import { resolvePdfIndexPath } from "@/lib/core/pdf-index";
 import { readPdfReviewQueue } from "@/lib/pdf-review-queue.mjs";
+import { findNumberedReportFile } from "@/lib/report-files.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,8 @@ export async function GET(req: Request) {
     return new Response("Invalid report number", { status: 400, headers: { "Cache-Control": "no-store" } });
   }
   const indexPath = await resolvePdfIndexPath();
-  const item = readPdfReviewQueue(careerOpsRoot(), indexPath, findReportFile)
+  const root = careerOpsRoot();
+  const item = readPdfReviewQueue(root, indexPath, (report: string) => findNumberedReportFile(root, report))
     .find(entry => Number(entry.report) === Number(report));
   if (!item || item.status !== "ready_for_review" ||
       !("filePath" in item) || typeof item.filePath !== "string" ||

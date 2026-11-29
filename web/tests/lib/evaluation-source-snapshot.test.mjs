@@ -58,7 +58,7 @@ for(const change of ['content','deletion','replacement','optional-addition'])tes
   if(change==='optional-addition')fs.writeFileSync(path.join(f.root,'article-digest.md'),'PRIVATE_SYNTHETIC_MARKER');
   assert.throws(()=>assertEvaluationSourcesCurrent(f.snapshot),e=>e.code==='EVALUATION_SOURCES_CHANGED'&&!e.message.includes('PRIVATE_SYNTHETIC_MARKER'));
 });
-for(const stage of ['before-reservation','during-reservation','report-sync','addition-sync','before-merge'])test('stale sources at '+stage+' cannot queue a tracker addition',async t=>{
+for(const stage of ['before-reservation','during-reservation','report-sync','guard-sync','addition-sync','before-merge'])test('stale sources at '+stage+' cannot queue a tracker addition',async t=>{
   const f=fixture(t);let reserved=0,released=0,merged=0,writes=0;
   const mutate=()=>fs.appendFileSync(f.cv,'Changed synthetic source.\n');
   if(stage==='before-reservation')mutate();
@@ -66,7 +66,7 @@ for(const stage of ['before-reservation','during-reservation','report-sync','add
     reserveFn:async()=>{reserved++;if(stage==='during-reservation')mutate();return {num:'001',release:async()=>{released++;}};},
     fsOps:{open:async(...args)=>{const handle=await open(...args);const number=++writes;return {
       writeFile:(...params)=>handle.writeFile(...params),
-      sync:async()=>{await handle.sync();if(stage===(number===1?'report-sync':'addition-sync'))mutate();},
+      sync:async()=>{await handle.sync();if(stage===['report-sync','guard-sync','addition-sync'][number-1])mutate();},
       close:()=>handle.close(),
     };}},
     beforeMergeFn:async()=>{if(stage==='before-merge')mutate();},
@@ -92,5 +92,5 @@ test('valid snapshot preserves real persistence and recoverable merge-failure se
   await assert.rejects(persistEvaluation({root:f.root,payload,today:'2026-11-21',sourceSnapshot:f.snapshot},{
     reserveFn:async()=>({num:'004',release:async()=>{}}),mergeFn:async()=>{throw Error('Synthetic merge unavailable');},
   }),/Synthetic merge unavailable/);
-  assert.equal(artifacts(f.root).length,4,'Both recoverable pairs stay intact');
+  assert.equal(artifacts(f.root).length,6,'Both recoverable reports, additions and source guards stay intact');
 });

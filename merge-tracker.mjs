@@ -35,6 +35,7 @@ import { resolveTrackerPath, resolveWorkspaceRoot, resolvePdfIndexPath, trackerL
 // can adopt the same key later without the definitions drifting.
 import { normalizeUrl, isAggregatorUrl, aggregatorPostingId } from './url-key.mjs';
 import { validateFlags } from './lib/cli-flags.mjs';
+import { EVALUATION_SOURCE_COLUMN, EVALUATION_SOURCE_ERROR, loadEvaluationSourceGuards } from './lib/evaluation-source-guard.mjs';
 
 const MERGE_TRACKER_USAGE = `Usage: node merge-tracker.mjs [options]
 
@@ -871,11 +872,12 @@ function parseHeadedAddition(lines, filename) {
     console.warn(`⚠️  Skipping ${filename}: header is missing required column(s): ${missing.join(', ')}`);
     return null;
   }
-  if (unknown.length) {
+  const unrecognized = unknown.filter(label => label.toLowerCase() !== EVALUATION_SOURCE_COLUMN);
+  if (unrecognized.length) {
     // Not fatal: an unrecognized label is a column this version has no meaning
     // for, and dropping it loses nothing the tracker could store anyway. Say so
     // rather than swallowing it, since the usual cause is a typo'd label.
-    console.warn(`⚠️  ${filename}: ignoring unrecognized header column(s): ${unknown.join(', ')}`);
+    console.warn(`⚠️  ${filename}: ignoring unrecognized header column(s): ${unrecognized.join(', ')}`);
   }
 
   const dataLines = lines.slice(1);
@@ -1416,6 +1418,22 @@ tsvFiles.sort((a, b) => {
 });
 
 console.log(`📥 Found ${tsvFiles.length} pending additions`);
+
+// Evaluate source bindings AFTER acquiring the tracker lock. A web worker may
+// have waited here while its candidate facts changed, and another CLI merger
+// can consume its TSV too. Refuse the entire transaction before any tracker write.
+let checkEvaluationSources;
+function refuseChangedEvaluationSources() {
+  console.error(`${EVALUATION_SOURCE_ERROR}: Evaluation source evidence changed or is unreadable; run the evaluation again.`);
+  trackerLock.release();
+  process.exit(65);
+}
+try {
+  checkEvaluationSources = await loadEvaluationSourceGuards(DATA_ROOT, ADDITIONS_DIR, tsvFiles);
+  checkEvaluationSources();
+} catch {
+  refuseChangedEvaluationSources();
+}
 
 // Warn once per run, not per row.
 let warnedNoUrlCol = false;
@@ -1986,6 +2004,7 @@ if (newLines.length > 0) {
 if (!DRY_RUN) {
   const moved = sortTrackerRowsInPlace(appLines);
   if (moved > 0) console.log(`\n🔢 Sorted tracker by # ascending (${moved} row(s) repositioned).`);
+  try { checkEvaluationSources(); } catch { refuseChangedEvaluationSources(); }
   writeFileAtomic(APPS_FILE, appLines.join('\n'));
 
   // Move processed files to merged/ — but only the ones actually applied.
@@ -1996,6 +2015,8 @@ if (!DRY_RUN) {
   const archivable = tsvFiles.filter(f => !failedAdditions.includes(f));
   for (const file of archivable) {
     renameSync(join(ADDITIONS_DIR, file), join(MERGED_DIR, file));
+    const guardFile = join(ADDITIONS_DIR, file + '.sources.json');
+    if (existsSync(guardFile)) renameSync(guardFile, join(MERGED_DIR, file + '.sources.json'));
   }
   console.log(`\n✅ Moved ${archivable.length} TSVs to merged/`);
 }

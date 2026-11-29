@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { ExternalLink, FileCheck2, ShieldCheck } from "lucide-react";
-import { careerOpsRoot, findReportFile } from "@/lib/career-ops";
+import { careerOpsRoot } from "@/lib/career-ops";
 import { resolvePdfIndexPath } from "@/lib/core/pdf-index";
 import { readPdfReviewQueue } from "@/lib/pdf-review-queue.mjs";
+import { findNumberedReportFile } from "@/lib/report-files.mjs";
 import { readSubmissionApprovals } from "@/lib/submission-approvals.mjs";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,8 @@ const tone: Record<string, string> = {
 export default async function ApprovalsPage() {
   const packages = readSubmissionApprovals(careerOpsRoot());
   const pdfIndex = await resolvePdfIndexPath();
-  const pdfReviews = readPdfReviewQueue(careerOpsRoot(), pdfIndex, findReportFile);
+  const root = careerOpsRoot();
+  const pdfReviews = readPdfReviewQueue(root, pdfIndex, (report: string) => findNumberedReportFile(root, report));
   return (
     <main className="mx-auto max-w-5xl px-6 py-8">
       <div className="flex items-center gap-3">

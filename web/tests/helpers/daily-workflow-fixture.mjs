@@ -77,7 +77,7 @@ export function dailyWorkflowFixture() {
       const shippedTemplate = /^templates\//.test(name);
       const mode = ['modes/oferta.md', 'modes/_shared.md'].includes(name);
       // The core's evaluation-only bridge imports this shared, stateless guard.
-      const sharedGuard = name === 'web/src/lib/evaluation-only-boundary.mjs';
+      const sharedGuard = ['web/src/lib/evaluation-only-boundary.mjs', 'web/src/lib/evaluation-source-snapshot.mjs'].includes(name);
       if (!topLevelCode && !supportingCode && !shippedTemplate && !mode && !sharedGuard) continue;
       const target = path.join(f.root, name);
       fs.mkdirSync(path.dirname(target), { recursive: true });

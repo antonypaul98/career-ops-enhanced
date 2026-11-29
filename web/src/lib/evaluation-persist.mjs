@@ -1,6 +1,7 @@
 import { link, mkdir, open, unlink } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createProcessTreeStopper } from "./process-tree.mjs";
 import { assertNotEvaluationOnly } from './evaluation-only-boundary.mjs';
 import { assertEvaluationSourcesCurrent } from "./evaluation-source-snapshot.mjs";
@@ -92,7 +93,9 @@ function runScript(root, args, options = {}) {
         return finish(reject, abortError("Evaluation persistence was cancelled; no false completion was recorded."));
       }
       if (code !== 0) {
-        return finish(reject, new Error(`${path.basename(args[0])} failed (${signal || code}): ${stderr.trim().slice(0, 500)}`));
+        const error = new Error(`${path.basename(args[0])} failed (${signal || code}): ${stderr.trim().slice(0, 500)}`);
+        if (code === 65 && /^EVALUATION_SOURCES_CHANGED:/m.test(stderr)) error.code = "EVALUATION_SOURCES_CHANGED";
+        return finish(reject, error);
       }
       finish(resolve, { stdout, stderr });
     });
@@ -148,13 +151,17 @@ export async function persistEvaluation({ root, payload, today, postedAt, signal
     const reportRelative = `reports/${num}-${slug}-${today}.md`;
     const reportPath = path.join(root, reportRelative);
     const additionPath = path.join(root, "batch", "tracker-additions", `${num}-${slug}.tsv`);
+    const sourceGuardPath = additionPath + ".sources.json";
     const postedSegment = /^20\d{2}-\d{2}-\d{2}$/.test(String(postedAt || "")) ? `; posted: ${postedAt}` : "";
     const row = [
       num, today, company, role, "Evaluated", `${score}/5`, "❌",
       `[${num}](${reportRelative})`, note + postedSegment, postingUrl,
+      ...(sourceSnapshot ? ["v1"] : []),
     ].join("\t");
+    const addition = HEADER + (sourceSnapshot ? "\tevaluation_sources" : "") + "\n" + row + "\n";
     let reportWritten = false;
     let additionWritten = false;
+    let sourceGuardWritten = false;
     try {
       // Reservation can wait on another process. Revalidate after that await,
       // immediately before creating any report or tracker-addition artifact.
@@ -166,7 +173,13 @@ export async function persistEvaluation({ root, payload, today, postedAt, signal
         assertCurrent,
       );
       reportWritten = true;
-      await writeExclusiveAtomic(additionPath, HEADER + "\n" + row + "\n", options.fsOps, assertCurrent);
+      if (sourceSnapshot) {
+        await writeExclusiveAtomic(sourceGuardPath, JSON.stringify({ version: 1,
+          addition_sha256: createHash("sha256").update(addition).digest("hex"), snapshot: sourceSnapshot }),
+        options.fsOps, assertCurrent);
+        sourceGuardWritten = true;
+      }
+      await writeExclusiveAtomic(additionPath, addition, options.fsOps, assertCurrent);
       additionWritten = true;
 
       // The hook exists only to make the cancellation boundary deterministic in
@@ -183,8 +196,12 @@ export async function persistEvaluation({ root, payload, today, postedAt, signal
       // only artifacts exclusively created by this invocation. Actual merge
       // failures still retain the report/addition pair for a safe retry.
       const stale = error?.code === "EVALUATION_SOURCES_CHANGED";
-      if (stale && additionWritten) await unlink(additionPath).catch(() => {});
-      if (reportWritten && (stale || !additionWritten)) await unlink(reportPath).catch(() => {});
+      // Another merge may already have archived this addition. Never remove a
+      // report referenced by that committed tracker row during our late cleanup.
+      const removedAddition = stale && additionWritten
+        ? await unlink(additionPath).then(() => true, () => false) : false;
+      if (sourceGuardWritten && (!additionWritten || removedAddition)) await unlink(sourceGuardPath).catch(() => {});
+      if (reportWritten && (!additionWritten || removedAddition)) await unlink(reportPath).catch(() => {});
       throw error;
     }
   } finally {
