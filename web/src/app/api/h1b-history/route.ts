@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { careerOpsRoot } from "@/lib/career-ops";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { normalizeSponsorLookup } from "@/lib/h1b-triage.mjs";
+import { checkRequest, parseAllowedHosts } from "@/lib/origin-guard.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,8 +13,15 @@ const execFileAsync = promisify(execFile);
 const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
 export async function POST(req: Request) {
-  const origin = req.headers.get("origin");
-  if (origin && origin !== new URL(req.url).origin)
+  // Next may reconstruct req.url with its internal hostname. Compare the
+  // browser's Origin to the actual Host using the dashboard's shared guard.
+  const originCheck = checkRequest({
+    origin: req.headers.get("origin"),
+    host: req.headers.get("host"),
+    secFetchSite: req.headers.get("sec-fetch-site"),
+    allowedHosts: parseAllowedHosts(process.env.CAREER_OPS_WEB_ALLOWED_HOSTS),
+  });
+  if (!originCheck.ok)
     return Response.json({ status: "blocked", note: "Cross-origin lookup refused." }, { status: 403, headers });
   if (!(req.headers.get("content-type") || "").includes("application/json"))
     return Response.json({ status: "blocked", note: "Expected JSON." }, { status: 415, headers });
