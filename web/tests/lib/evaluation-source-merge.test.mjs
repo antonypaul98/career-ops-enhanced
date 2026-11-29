@@ -77,7 +77,9 @@ test('source edit during real tracker-lock wait refuses publication and cannot r
 test('ordinary core merger cannot replay a stale guarded addition from a failed run', async t => {
   const f = fixture(t);
   await queue(f);
-  assert.equal(fs.statSync(f.guard).mode & 0o777, 0o600);
+  // Windows stat reports writable files as 0666; those bits do not describe NTFS ACLs.
+  // The writer still requests 0600; content and integrity checks run on every OS.
+  assert.equal(fs.statSync(f.guard).mode & 0o777, process.platform === 'win32' ? 0o666 : 0o600);
   assert.ok(!fs.readFileSync(f.guard, 'utf8').includes('Synthetic candidate facts.'));
   f.mutate();
   for (let retry = 0; retry < 2; retry++) {
