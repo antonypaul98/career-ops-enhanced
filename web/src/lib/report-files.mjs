@@ -1,4 +1,5 @@
 import path from "node:path";
+import fs from "node:fs";
 
 // Plain .mjs (same pattern as tracker-table.mjs/pdf-paths.mjs) so both the
 // TypeScript side (career-ops.ts) and the Node-run test suites can import it.
@@ -30,4 +31,32 @@ import path from "node:path";
  */
 export function isReservedReportFile(file) {
   return /^\d+-RESERVED\.md$/.test(path.basename(file));
+}
+
+/** The canonical report identity comes from its filename, never a tracker row id. */
+export function reportNumberFromFile(file) {
+  if (typeof file !== "string" || isReservedReportFile(file)) return null;
+  return path.basename(file).match(/^(\d+)-.+\.md$/)?.[1] ?? null;
+}
+
+/** Resolve a PDF manifest's report number without interpreting it as a tracker row. */
+export function findNumberedReportFile(root, number) {
+  if (!/^\d+$/.test(String(number))) return null;
+  const key = value => value.replace(/^0+(?=\d)/, "");
+  try {
+    const reports = path.join(root, "reports");
+    const matches = fs.readdirSync(reports).filter(name => {
+      const report = reportNumberFromFile(name);
+      return report !== null && key(report) === key(String(number));
+    });
+    // A duplicate number is ambiguous, even if just one file matches the PDF hash.
+    if (matches.length !== 1) return null;
+    const file = path.join(reports, matches[0]);
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.isSymbolicLink()) return null;
+    const relative = path.relative(fs.realpathSync(root), fs.realpathSync(file));
+    return relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative) ? file : null;
+  } catch {
+    return null;
+  }
 }

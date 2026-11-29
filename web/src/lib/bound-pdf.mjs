@@ -5,6 +5,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { verifyPreparedBoundCv } from './bound-cv.mjs';
 import { spawnGeneratePdf, markTrackerReady } from './pdf-render.mjs';
+import { reportNumberFromFile } from './report-files.mjs';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export async function renderBoundPdf({ spawnFn, execPath, root, pdfPaths, format, reportNum, signal, evidencePath, prepared, demoOnly = false }) {
@@ -16,6 +17,12 @@ export async function renderBoundPdf({ spawnFn, execPath, root, pdfPaths, format
     const api = await load('enhanced/resume-authority.mjs');
     const { updatePDFManifest } = await load('generate-pdf.mjs');
     if (!prepared) throw new Error('C05 source snapshot is required.');
+    if (!demoOnly) {
+      // The request selects a tracker row; re-evaluation can change its report.
+      // Publication and the canonical PDF marker both require that report's id.
+      reportNum = reportNumberFromFile(prepared.report);
+      if (!reportNum) throw new Error('A numbered evaluation report is required for PDF publication.');
+    }
     const verify = () => verifyPreparedBoundCv(api, root, prepared, signal);
     verify();
     const evidence = JSON.parse(fs.readFileSync(api.privatePath(root, evidencePath), 'utf8'));

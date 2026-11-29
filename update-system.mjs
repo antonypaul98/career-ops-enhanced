@@ -256,6 +256,7 @@ const SYSTEM_PATHS = [
   'extract-latex-content.mjs',
   'patch-latex-content.mjs',
   'lib/evaluation-only-boundary.mjs',
+  'lib/evaluation-source-guard.mjs',
   'lib/ascii-fold.mjs',
   'lib/cli-flags.mjs',
   'lib/gemini-node-floor.mjs',
