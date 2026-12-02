@@ -12,7 +12,7 @@ import { pass, fail, ROOT } from './helpers.mjs';
 console.log('\nscan-ats-full — dedupTokenFor (#3439)');
 
 const mod = await import(pathToFileURL(join(ROOT, 'scan-ats-full.mjs')).href);
-const { dedupTokenFor, SOURCES, providerForSource } = mod;
+const { dedupTokenFor, SOURCES, providerForSource, loadDiscoverySeenUrls, parseArgs } = mod;
 const workdayModule = await import(pathToFileURL(join(ROOT, 'providers/workday.mjs')).href);
 
 const workdaySiteA = { url: 'https://acme.wd5.myworkdayjobs.com/External/job/Remote/Staff-Engineer_JR00123' };
@@ -139,4 +139,47 @@ if (SOURCES.workday.provider === workdayModule.default) {
   } else {
     fail('providerForSource unexpectedly resolved a seed-pass source to a provider');
   }
+}
+
+// Explore is a read-only catalogue: a previously seen posting should remain
+// visible and be annotated by the web UI, not disappear because the CLI writer
+// already recorded it. The preview-only branch must not even consult private
+// history, while ordinary scans retain cross-run dedup unchanged.
+{
+  let calls = 0;
+  const historical = new Set(['https://example.test/jobs/1']);
+  const loader = () => {
+    calls++;
+    return { seen: historical };
+  };
+  const preview = loadDiscoverySeenUrls({ includeSeen: true }, loader);
+  if (preview.size === 0 && calls === 0) {
+    pass('--include-seen preview skips private cross-run history and starts an empty run-local dedup set');
+  } else {
+    fail(`--include-seen preview consulted history: ${JSON.stringify({ size: preview.size, calls })}`);
+  }
+
+  const ordinary = loadDiscoverySeenUrls({ includeSeen: false }, loader);
+  if (ordinary === historical && calls === 1) {
+    pass('ordinary scans still seed cross-run history dedup');
+  } else {
+    fail(`ordinary history dedup changed: ${JSON.stringify({ size: ordinary.size, calls })}`);
+  }
+}
+
+{
+  const preview = parseArgs(['node', 'scan-ats-full.mjs', '--dry-run', '--include-seen']);
+  if (preview.dryRun && preview.includeSeen) {
+    pass('--include-seen is accepted for a dry-run preview');
+  } else {
+    fail(`preview flags were not retained: ${JSON.stringify(preview)}`);
+  }
+  let blocked = false;
+  try {
+    parseArgs(['node', 'scan-ats-full.mjs', '--include-seen']);
+  } catch (err) {
+    blocked = /preview-only.*--dry-run/.test(err.message);
+  }
+  if (blocked) pass('--include-seen fails closed without --dry-run');
+  else fail('--include-seen was allowed on a mutating scanner run');
 }

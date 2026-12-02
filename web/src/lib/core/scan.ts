@@ -202,6 +202,10 @@ function runScanner(
     const args = [
       rootScript("scan-ats-full"),
       "--dry-run",
+      // Explore is a read-only catalogue. Cross-run scan history must not hide
+      // a still-live role here; the UI already labels roles in the pipeline or
+      // tracker, while the scanner still deduplicates URLs within this run.
+      "--include-seen",
       "--since",
       String(Math.max(1, filters.sinceDays || 7)),
       "--ats",
