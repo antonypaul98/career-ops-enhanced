@@ -34,6 +34,7 @@
  *   node scan-ats-full.mjs --history-seeds --ats successfactors # scan history-derived boards
  *   node scan-ats-full.mjs --limit 200          # max companies per ATS (default: all)
  *   node scan-ats-full.mjs --dry-run            # preview without writing files
+ *   node scan-ats-full.mjs --dry-run --include-seen # preview current matches even if already tracked
  *   node scan-ats-full.mjs --liveness           # Playwright-verify matches before writing
  *   node scan-ats-full.mjs --include-blacklisted # audit: let data/blacklist.md matches through, annotated
  *   node scan-ats-full.mjs --verbose            # log per-board fetch failures
@@ -312,7 +313,7 @@ export const SOURCES = {
 const KNOWN_FLAGS = [
   '--since', '--limit', '--ats', '--seeds', '--history-seeds', '--dry-run', '--liveness',
   '--verbose', '--md-out', '--json', '--include-undated', '--include-blacklisted',
-  '--shuffle', '--resume', '--help', '-h',
+  '--include-seen', '--shuffle', '--resume', '--help', '-h',
 ];
 
 // Flags that consume the next argv token as a value (space-separated form —
@@ -327,6 +328,7 @@ const USAGE = `Usage:
   node scan-ats-full.mjs --history-seeds --ats successfactors # history-derived boards for this ATS
   node scan-ats-full.mjs --limit 200          # max companies per ATS (default: all)
   node scan-ats-full.mjs --dry-run            # preview without writing files
+  node scan-ats-full.mjs --dry-run --include-seen # preview current matches even if already tracked
   node scan-ats-full.mjs --liveness           # Playwright-verify matches before writing
   node scan-ats-full.mjs --include-blacklisted # audit: let data/blacklist.md matches through, annotated
   node scan-ats-full.mjs --verbose            # log per-board fetch failures
@@ -398,6 +400,16 @@ export function parseArgs(argv) {
       're-run with --history-seeds to scan boards derived from local application history.',
     );
   }
+  const dryRun = args.includes('--dry-run');
+  const includeSeen = args.includes('--include-seen');
+  // History suppression is essential for a mutating CLI scan: otherwise a
+  // previously queued posting could be appended again. Explore is a read-only
+  // catalogue, though, and must be able to show a still-live posting even when
+  // it is already in the pipeline/tracker (the web UI annotates that state).
+  // Keep the escape hatch preview-only so it can never weaken writer dedup.
+  if (includeSeen && !dryRun) {
+    throw new Error('--include-seen is preview-only and requires --dry-run');
+  }
   return {
     sinceDays,
     limit,
@@ -405,13 +417,14 @@ export function parseArgs(argv) {
     atsExplicit: Boolean(atsArg),
     historySeeds,
     seeds,
-    dryRun: args.includes('--dry-run'),
+    dryRun,
     liveness: args.includes('--liveness'),
     verbose: args.includes('--verbose'),
     mdOut: valueOf('--md-out'),
     json: args.includes('--json'),
     includeUndated: args.includes('--include-undated'),
     includeBlacklisted: args.includes('--include-blacklisted'),
+    includeSeen,
     shuffle: args.includes('--shuffle'),
     resume: args.includes('--resume'),
   };
@@ -553,6 +566,18 @@ export function dedupTokenFor(job, provider) {
 // from before #3439.
 export function providerForSource(source) {
   return SOURCES[String(source || '').replace(/(?:-history)?-full$/, '')]?.provider;
+}
+
+/**
+ * Seed cross-run URL/provider keys unless the caller explicitly requested a
+ * read-only catalogue preview. The injected loader keeps the two branches
+ * regression-testable without reading a developer's candidate data.
+ */
+export function loadDiscoverySeenUrls(opts = {}, loader = loadSeenUrls) {
+  if (opts.includeSeen) return new Set();
+  return loader({}, {
+    extraTokensFor: (url, portal) => providerForSource(portal)?.dedupKey?.({ url }),
+  }).seen;
 }
 
 // Cap-aware company sampling. Default: the dataset's natural (alphabetical)
@@ -988,9 +1013,7 @@ async function main() {
   // (#3439). `portal` here is scan-history.tsv's recorded `offer.source`, so
   // providerForSource resolves it the same way the checkpoint reseed above
   // does.
-  const { seen: seenUrls } = loadSeenUrls({}, {
-    extraTokensFor: (url, portal) => providerForSource(portal)?.dedupKey?.({ url }),
-  });
+  const seenUrls = loadDiscoverySeenUrls(opts);
   const blacklist = loadBlacklist();
   opts.blacklist = blacklist;
   // sinceMs and includeUndated let providers (currently only workday.mjs)
