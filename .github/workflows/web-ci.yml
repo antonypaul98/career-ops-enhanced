@@ -39,6 +39,43 @@ jobs:
       - run: npm test
       - run: npx tsc --noEmit
       - run: npm run build
+      - name: Build exact-source synthetic demo archive
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="career-ops-safe-demo-${GITHUB_SHA}"
+          tar_file="${prefix}.tar"
+          archive="${tar_file}.gz"
+          manifest="DEMO_ARTIFACT_MANIFEST.json"
+          git archive --format=tar --prefix="${prefix}/" --output="${tar_file}" "${GITHUB_SHA}"
+          cat > "${manifest}" <<EOF
+          {
+            "schema_version": 1,
+            "project": "Career Ops",
+            "source_sha": "${GITHUB_SHA}",
+            "archive_filename": "${archive}",
+            "smoke_test": "node --test web/tests/lib/demo-package-offline-rehearsal.test.mjs",
+            "expected_result": "fictional demo passes verification while approval and submission remain blocked",
+            "privacy": "Git-tracked source only; no ignored runtime or candidate data",
+            "license": "MIT; see LICENSE and TRADEMARK.md",
+            "rollback": "Delete the extracted directory; no external state is changed",
+            "acceptance_boundary": "Synthetic code acceptance only; not live Mac, provider, ATS, submission, or receipt acceptance"
+          }
+          EOF
+          tar --append --file="${tar_file}" --transform="s|^|${prefix}/|" "${manifest}"
+          gzip -n "${tar_file}"
+          sha256sum "${archive}" > "${archive}.sha256"
+          rm "${manifest}"
+      - name: Upload exact-source synthetic demo archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: career-ops-safe-demo-${{ github.sha }}
+          path: |
+            career-ops-safe-demo-${{ github.sha }}.tar.gz
+            career-ops-safe-demo-${{ github.sha }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
 
   daily-http-acceptance:
     name: Daily workflow HTTP acceptance (synthetic)
