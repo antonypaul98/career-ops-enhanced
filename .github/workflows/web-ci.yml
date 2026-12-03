@@ -8,10 +8,14 @@ on:
   pull_request:
     paths:
       - 'web/**'
+      - '.github/workflows/web-ci.yml'
+      - 'docs/SAFE_SYNTHETIC_DEMO_ARCHIVE.md'
   push:
     branches: [main]
     paths:
       - 'web/**'
+      - '.github/workflows/web-ci.yml'
+      - 'docs/SAFE_SYNTHETIC_DEMO_ARCHIVE.md'
 
 permissions:
   contents: read
