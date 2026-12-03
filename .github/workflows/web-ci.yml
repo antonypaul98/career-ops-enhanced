@@ -73,6 +73,20 @@ jobs:
           gzip -n "${tar_file}"
           sha256sum "${archive}" > "${archive}.sha256"
           rm "${manifest}"
+      - name: Rehearse exact synthetic demo archive
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="career-ops-safe-demo-${GITHUB_SHA}"
+          archive="${prefix}.tar.gz"
+          rehearsal_dir="$(mktemp -d)"
+          sha256sum -c "${archive}.sha256"
+          tar -xzf "${archive}" -C "${rehearsal_dir}"
+          cd "${rehearsal_dir}/${prefix}"
+          npm ci --ignore-scripts
+          npm --prefix web ci --ignore-scripts
+          node --test web/tests/lib/demo-package-offline-rehearsal.test.mjs
       - name: Upload exact-source synthetic demo archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

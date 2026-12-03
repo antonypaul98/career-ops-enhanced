@@ -35,7 +35,9 @@ demo-only, rejects source/PDF tampering, cannot obtain application approval,
 does not invoke a submit callback, and creates no application tracker.
 
 The full Web CI job also runs the complete web tests, TypeScript typecheck, and
-production build before publishing the archive.
+production build, then checksums and extracts the finished archive into an empty
+temporary directory, reinstalls both packages with `npm ci`, and reruns the
+fail-closed rehearsal before publishing the artifact.
 
 ## Dependency and retention limits
 
