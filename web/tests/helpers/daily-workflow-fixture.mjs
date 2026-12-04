@@ -43,7 +43,7 @@ export const report = [
 
 const worker = String.raw`import fs from 'node:fs';
 import path from 'node:path';
-const agy = path.basename(process.argv[1]) === 'agy';
+const agy = __IS_AGY__;
 const fixtureRoot = __FIXTURE_ROOT__;
 if (agy && process.argv.includes('--version')) {
   const behavior = fs.readFileSync(path.join(fixtureRoot, 'behavior'), 'utf8').trim();
@@ -163,7 +163,7 @@ export function dailyWorkflowFixture(cliId = 'claude') {
       report.trimEnd(), '<</evaluation-report>>', '<</evaluation-json>>', '',
     ].join('\n'));
     fs.writeFileSync(path.join(f.root, 'behavior'), 'valid');
-    fs.writeFileSync(path.join(f.root, 'bin', binary), '#!' + process.execPath + '\n' + worker.replace('__FIXTURE_ROOT__', JSON.stringify(f.root)), { mode: 0o700 });
+    fs.writeFileSync(path.join(f.root, 'bin', binary), '#!' + process.execPath + '\n' + worker.replace('__FIXTURE_ROOT__', JSON.stringify(f.root)).replace('__IS_AGY__', String(cliId === 'antigravity')), { mode: 0o700 });
 
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
       !/^(CAREER_OPS_|ANTHROPIC_|OPENAI_|CLAUDE|CODEX_|GEMINI_|GOOGLE_API|NODE_OPTIONS$|NODE_PATH$)/.test(key)));
@@ -177,7 +177,10 @@ export function dailyWorkflowFixture(cliId = 'claude') {
       PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH || browserCache,
       NEXT_TELEMETRY_DISABLED: '1',
     });
-    const smoke = spawnSync(path.join(f.root, 'bin', binary), ['--version'], { cwd: f.root, env, encoding: 'utf8' });
+    const script = path.join(f.root, 'bin', binary);
+    const smoke = process.platform === 'win32'
+      ? spawnSync(process.execPath, [script, '--version'], { cwd: f.root, env, encoding: 'utf8' })
+      : spawnSync(script, ['--version'], { cwd: f.root, env, encoding: 'utf8' });
     if (smoke.status !== 0) throw Error('Synthetic CLI failed: ' + smoke.stderr);
     return { ...f, env };
   } catch (error) { f.close(); throw error; }
