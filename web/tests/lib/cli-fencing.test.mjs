@@ -47,7 +47,7 @@ test("the fixture these guards read still looks like itself", () => {
 });
 
 test("OpenCode is verified for read-only evaluation but never model-side writes", () => {
-  const unfenced = ["hermes", "gemini", "copilot", "qwen", "antigravity", "grok", "made-up-cli"];
+  const unfenced = ["hermes", "gemini", "copilot", "qwen", "grok", "made-up-cli"];
   for (const cliId of unfenced) {
     assert.equal(isCliAllowedForCapabilities(cliId, capabilitiesFor("evaluate")), true, `${cliId} may run the read-only evaluator`);
     assert.equal(isCliAllowedForCapabilities(cliId, capabilitiesFor("fix-portal")), false, `${cliId} must be blocked for write repair`);
@@ -351,7 +351,7 @@ test("claude is fenced by its own tool flags, so its argv passes through", () =>
 
 test("a CLI with no verified mechanism is passed through and reported honestly", () => {
   // Given the runtimes nobody has been able to verify a fencing mechanism for
-  for (const cliId of ["gemini", "copilot", "qwen", "antigravity", "grok"]) {
+  for (const cliId of ["gemini", "copilot", "qwen", "grok"]) {
     const original = ["-p", "PROMPT"];
     const { args } = fenceArgs({ cliId, args: original, capabilities: CAPS.workspaceWrite });
 
@@ -531,7 +531,7 @@ test("each notice is detectable by the UI and names the runtime", () => {
 
 test("fencingReport answers for the runtimes the routes actually ask about", () => {
   // Given the routes call it for every entry in clis.ts
-  for (const cliId of ["gemini", "copilot", "qwen", "antigravity", "grok"]) {
+  for (const cliId of ["gemini", "copilot", "qwen", "grok"]) {
     // Then each unverified runtime reports honestly rather than defaulting to a
     // reassuring answer.
     assert.equal(fencingReport({ cliId, cliName: cliId, capabilities: CAPS.localReadOnly }).level, "none");

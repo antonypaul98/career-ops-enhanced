@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { codexStreamArgs, isFatalClaudeStderr, isFatalCodexStderr, parseClaudeEvent, parseCodexEvent, parseGrokEvent, parseOpenCodeEvent } from "./run-cli-support.mjs";
 import { installedCliIds, pickUsableCli } from "./cli-pick.mjs";
+import { parseAntigravityEvent, antigravityFailure } from "./antigravity-stream.mjs";
 
 // Server-only (node imports). The agnostic runtimes career-ops can delegate to
 // in headless mode (AGENTS.md). Install URLs from career-ops-docs.
@@ -65,7 +66,9 @@ export const KNOWN: CliSpec[] = [
   { id: "pi", name: "Pi", bin: "pi", run: "pi -p", url: "https://github.com/earendil-works/pi", args: (p) => ["--no-session", "-p", p] },
   { id: "copilot", name: "GitHub Copilot CLI", bin: "copilot", run: "copilot -p", url: "https://docs.github.com/en/copilot/github-copilot-in-the-cli", args: (p) => ["-p", p] },
   { id: "qwen", name: "Qwen CLI", bin: "qwen", run: "qwen -p", url: "https://qwen.ai/qwencode", args: (p) => ["-p", p] },
-  { id: "antigravity", name: "Antigravity CLI", bin: "agy", run: "agy -p", url: "https://antigravity.google", args: (p) => ["-p", p] },
+  { id: "antigravity", name: "Antigravity CLI", bin: "agy", run: "agy -p", url: "https://antigravity.google", args: (p) => ["-p", p],
+    streamArgs: (p) => ["-p", p, "--output-format", "stream-json"], parseEvent: parseAntigravityEvent,
+    stderrIsFatal: (line) => antigravityFailure(line) !== null },
   // Grok Build speaks its own `--output-format streaming-json` schema, not
   // Claude's `stream-json`. It has a parser of its own now, so it streams
   // structured like the other two rather than falling through to raw stdout —

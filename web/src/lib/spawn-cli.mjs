@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { prepareOpenCodeReadOnlyLaunch } from "./opencode-readonly.mjs";
 import { fenceArgs } from "./cli-fencing.mjs";
 import { prepareCliLaunch } from "./cli-launch.mjs";
+import { verifyAntigravityBinary } from "./antigravity-probe.mjs";
 
 // Plain .mjs (same pattern as tracker-table.mjs/clean-chips.mjs) so
 // tests/lib/spawn-cli.test.mjs can import it directly under Node. Import it with the
@@ -69,6 +70,7 @@ export function spawnHeadlessCli(binPath, args, options, fencing) {
   // shell, so launch the .js/.exe it wraps (a no-op elsewhere; cli-launch.mjs).
   // After fencing, so the fencers see the CLI's own argv rather than node's.
   const launch = prepareCliLaunch(binPath, fencedArgs);
+  if (fencing.cliId === "antigravity") verifyAntigravityBinary(launch.command, options);
   const openCode = fencing.cliId === "opencode"
     ? prepareOpenCodeReadOnlyLaunch(launch.command, { cwd: options.cwd, env: options.env, capabilities: fencing.capabilities, streaming: launch.args.includes("--format") && launch.args.includes("json") })
     : null;

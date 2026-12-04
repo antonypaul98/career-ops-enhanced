@@ -3,6 +3,7 @@
 // on it, #2085), while the PDF render is a plain Node child process with no CLI
 // sandbox in the way (#2172) and so passes `spawn` itself to renderAndMarkPdf.
 import { spawn } from "node:child_process";
+import { antigravityFailure } from "@/lib/antigravity-stream.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { cliSubstitutionNotice, cliUnavailableError, resolveCliOrFallback } from "@/lib/clis";
@@ -274,11 +275,12 @@ export async function POST(req: Request) {
     start(controller) {
       let buf = "";
       let emittedText = false; // any assistant text delta → the CLI actually ran
-      // Set ONLY by an authoritative structured-stream signal (the ev.error branch
-      // in processParsedLine below) — never by flagStderrLine. A stderr keyword
-      // match is a guess, not a verdict; see stderrErrorSnippet.
+      // Structured errors block publication. Antigravity also reports native
+      // headless denials on stderr, which abort its worker immediately.
       let sawError = false;
       let providerErrorStopRequested = false;
+      let completedAntigravityResult = false;
+      let initializedAntigravity = false;
       let stderrBuf = "";
       // Fallback for a CLI with no CliSpec.stderrIsFatal of its own. Moved into
       // run-cli-support.mjs beside the per-CLI classifiers so it has a reachable
@@ -292,12 +294,19 @@ export async function POST(req: Request) {
       // matched a bare `auth` and marked a clean, successful run as an error, on
       // six of the eight runtimes. The close handler below is the sole place that
       // decides fatality, from cleanExit and the CLI's own structured error event
-      // (authoritative — see the ev.error branch in processParsedLine); this only
-      // captures human-readable detail for whichever message that decision needs.
+      // (authoritative — see processParsedLine). Antigravity is the exception:
+      // its native headless soft-denial can accompany exit 0 and SUCCESS.
       let stderrErrorSnippet: string | null = null;
       const flagStderrLine = (line: string) => {
         if (stderrErrorSnippet || !line.trim() || !isFatalStderr(line)) return;
         stderrErrorSnippet = line.trim().slice(0, 200);
+        if (cliId === "antigravity" && !providerErrorStopRequested) {
+          providerErrorStopRequested = true;
+          sawError = true;
+          send({ type: "error", msg: antigravityFailure(line) || "Antigravity failed safely." });
+          runAbort.abort();
+          childStopper.stop();
+        }
       };
       let lastTokens = 0; // per-run token cost from the CLI's structured usage event (#6) — local only
       let lastCostUsd: number | null = null;
@@ -407,6 +416,17 @@ export async function POST(req: Request) {
       const processParsedLine = (line: string) => {
         if (!spec.parseEvent) return;
         const ev = spec.parseEvent(line);
+        if (cliId === "antigravity" && ev?.initialized) initializedAntigravity = true;
+        if (cliId === "antigravity" && ev?.completed) {
+          if (completedAntigravityResult || !initializedAntigravity) {
+            sawError = true;
+            send({ type: "error", msg: "Antigravity returned an invalid result sequence; nothing was published." });
+            runAbort.abort();
+            childStopper.stop();
+            return;
+          }
+          completedAntigravityResult = true;
+        }
         if (ev?.text) {
           emittedText = true;
           // sendAgentText, NEVER send: pdf's CV arrives inside the agent's text as a
@@ -427,7 +447,7 @@ export async function POST(req: Request) {
           // OpenCode's JSONL provider-error event is authoritative. Do not
           // wait for a quota-exhausted CLI's own retry loop to exit: terminate
           // its process tree and abort any backend persistence immediately.
-          if (cliId === "opencode" && !providerErrorStopRequested) {
+          if ((cliId === "opencode" || cliId === "antigravity") && !providerErrorStopRequested) {
             providerErrorStopRequested = true;
             runAbort.abort();
             childStopper.stop();
@@ -542,7 +562,11 @@ export async function POST(req: Request) {
         // The structured OpenCode error was already shown immediately. Never
         // allow its partial text or sealed envelope into PDF/report persistence,
         // and do not replace the specific provider error with a generic one.
-        if (cliId === "opencode" && providerErrorStopRequested) return close();
+        if ((cliId === "opencode" || cliId === "antigravity") && providerErrorStopRequested) return close();
+        if (cliId === "antigravity" && !completedAntigravityResult && !sawError) {
+          sawError = true;
+          send({ type: "error", msg: "Antigravity ended without a successful final result. Nothing was published." });
+        }
         // Shared by both honesty gates below — the pdf gate receives it as
         // pdfRunOutcome's noOutputMessage — because a CLI that produced no output at
         // all is the same failure mode whether it was evaluating or tailoring

@@ -61,7 +61,7 @@ test("the persist call lives in the detect effect, ahead of save()", () => {
 // no-op on any machine with two or more CLIs installed.
 test("the detect effect only keeps the restored id while its CLI is installed", () => {
   const detect = src.slice(src.indexOf('fetch("/api/clis")'), src.indexOf("function save()"));
-  assert.match(detect, /if\s*\(\s*keepIfInstalled\(\s*prev\s*,\s*list\s*\)\s*\)\s*return\s+prev/);
+  assert.match(detect, /if\s*\(\s*keepIfInstalled\(\s*prev\s*,\s*list\s*\)\s*\|\| prev === "antigravity"\s*\)\s*return\s+prev/);
   assert.doesNotMatch(
     detect,
     /if\s*\(\s*prev\s*\)\s*return\s+prev/,

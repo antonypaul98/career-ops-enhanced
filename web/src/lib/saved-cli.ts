@@ -1,4 +1,4 @@
-import { keepIfInstalled, pickSoleInstalled } from "./cli-pick.mjs";
+import { keepIfInstalled, pickUsableCli } from "./cli-pick.mjs";
 
 export const CONFIG_KEY = "career-ops:config";
 
@@ -79,7 +79,7 @@ export async function resolveCliId(
     return saved;
   }
   if (keepIfInstalled(saved, clis)) return saved;
-  const sole = pickSoleInstalled(clis);
+  const sole = pickUsableCli(saved, clis).id;
   if (sole) persistCliId(sole);
   if (saved) onStale?.(saved, sole);
   return sole;

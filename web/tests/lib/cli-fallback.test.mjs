@@ -94,3 +94,11 @@ test("cv/ingest/route.ts reports an unavailable CLI before judging PDF eligibili
   assert.ok(unavailable < pdfCheck, "the 404 for an unavailable CLI must come before the PDF check");
   assert.doesNotMatch(src, /\?\.spec\.id \?\? cliId/, "the PDF check must not fall back to the stale id");
 });
+
+
+test("Antigravity never falls back to another provider without a new selection", () => {
+  assert.deepEqual(pickUsableCli("antigravity", clis("claude")), { id: null, substitutedFrom: null });
+  assert.deepEqual(pickUsableCli("antigravity", [{id:"antigravity",installed:true}]), {id:"antigravity",substitutedFrom:null});
+  const config = readFileSync(join(API, "../../components/config-form.tsx"), "utf8");
+  assert.match(config, /keepIfInstalled\(prev, list\) \|\| prev === "antigravity"/);
+});
