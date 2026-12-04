@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnHeadlessCli } from "../../src/lib/spawn-cli.mjs";
+import { spawnHeadlessCli, spawnAntigravityWorker, antigravityEnvironment } from "../../src/lib/spawn-cli.mjs";
 import { CAPS } from "../../src/lib/worker-capabilities.mjs";
 
 // Fencing is required at every call site (#2507). These cases are about stdin,
@@ -15,6 +15,14 @@ import { CAPS } from "../../src/lib/worker-capabilities.mjs";
 // what each case wrote. (claude would be wrong here — it now VERIFIES the argv
 // carries a deny list, which a bare `node -e` script does not.)
 const PASSTHROUGH = { cliId: "gemini", capabilities: CAPS.localReadOnly };
+
+test('Antigravity cannot launch through unstructured routes or inherit API credentials/preloads', async () => {
+  assert.throws(() => spawnHeadlessCli('/not-invoked/agy', ['-p', 'synthetic'], {}, { cliId: 'antigravity', capabilities: CAPS.localReadOnly }), /asynchronous preflight/);
+  await assert.rejects(spawnAntigravityWorker('/not-invoked/agy', ['-p', 'synthetic'], {}), /structured/);
+  const signal = AbortSignal.abort();
+  await assert.rejects(spawnAntigravityWorker('/not-invoked/agy', ['-p', 'synthetic', '--output-format', 'stream-json'], { signal }), /cancelled/);
+  assert.deepEqual(antigravityEnvironment({ HOME: '/fictional/home', PATH: '/bin', OPENAI_API_KEY: 'secret', GOOGLE_API_KEY: 'secret', NODE_OPTIONS: '--import evil', CAREER_OPS_ROOT: '/private', SECRET: 'secret' }), { HOME: '/fictional/home', PATH: '/bin' });
+});
 
 test("spawnHeadlessCli closes stdin so a headless CLI can start", async () => {
   // Given: a child that only speaks once its stdin has reached EOF — a stand-in

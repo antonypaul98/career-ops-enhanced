@@ -6,6 +6,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { fixture } from './bound-cv-fixture.mjs';
+import { postingText } from './posting-network-fixture.mjs';
 
 export const webRoot = fileURLToPath(new URL('../../', import.meta.url));
 const codeRoot = path.resolve(webRoot, '..');
@@ -37,21 +38,41 @@ export const report = [
   '## Keywords extracted', 'Python; SQL; data pipelines.',
   '## Keyword Coverage', 'Partial.',
   '## Job Description (archived verbatim)',
-  'Synthetic Engineer: build Python data pipelines. Eligibility needs confirmation.', '',
+  postingText, '',
 ].join('\n');
 
 const worker = String.raw`import fs from 'node:fs';
-const agy = process.env.DAILY_FIXTURE_CLI === 'antigravity';
+import path from 'node:path';
+const agy = path.basename(process.argv[1]) === 'agy';
+const fixtureRoot = __FIXTURE_ROOT__;
+if (agy && process.argv.includes('--version')) {
+  const behavior = fs.readFileSync(path.join(fixtureRoot, 'behavior'), 'utf8').trim();
+  if (behavior === 'preflight-hold') {
+    fs.writeFileSync(path.join(fixtureRoot, 'preflight.pid'), String(process.pid));
+    await new Promise(() => setInterval(() => {}, 1000));
+  }
+  if (behavior === 'preflight-stale') fs.appendFileSync(path.join(fixtureRoot, 'cv.md'), '\nchanged during preflight');
+}
 if (process.argv.includes('--version')) { console.log(agy ? '1.5.23' : 'synthetic-daily-fixture'); process.exit(0); }
 if (agy && process.argv[2] === 'models') { console.log('gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)'); process.exit(0); }
 if (agy && process.argv.includes('--help')) {
-  console.log(['--settings','--output-format','--disable-slash-commands','--print-timeout','--model'].map(x => '  ' + x + '  Supported').join('\n'));
+  console.log(['--settings','--input-format','--output-format','--disable-slash-commands','--print-timeout','--model'].map(x => '  ' + x + '  Supported').join('\n'));
   process.exit(0);
 }
 if (agy) {
+  if (process.argv.includes('-p') || process.argv[2] !== '--input-format' || process.argv[3] !== 'stream-json') process.exit(97);
+  let input = ''; for await (const chunk of process.stdin) input += chunk;
+  const messages = input.trim().split('\n');
+  if (messages.length !== 1 || JSON.parse(messages[0]).event !== 'user' || !JSON.parse(messages[0]).message.content.includes('context-only')) process.exit(96);
   const settings = JSON.parse(process.argv[process.argv.indexOf('--settings') + 1]);
   if (settings.useG1Credits !== false || settings.toolPermission !== 'request-review'
+    || settings.permissions.allow.length || !settings.permissions.deny.includes('read_url(*)')
+    || !settings.permissions.deny.includes('read_file(*)')
     || !settings.permissions.deny.includes('command(*)') || !settings.permissions.deny.includes('write_file(*)')) process.exit(99);
+  // This fake CLI deliberately writes only fictional fixtures. The REAL worker
+  // starts empty and has no file tools; ensure the launcher did not regress.
+  if (process.cwd() === fixtureRoot || fs.readdirSync('.').length) process.exit(98);
+  process.chdir(fixtureRoot);
 }
 const behavior = fs.readFileSync('behavior', 'utf8').trim();
 fs.appendFileSync('launches.jsonl', JSON.stringify({pid: process.pid, behavior}) + '\n');
@@ -79,6 +100,7 @@ if (behavior === 'hold') {
 } else {
   let envelope = fs.readFileSync('evaluation.txt', 'utf8');
   if (behavior === 'invalid') envelope = envelope.replace('## G — Posting Legitimacy', '## Missing section');
+  if (behavior === 'changed-posting') envelope = envelope.replace('build Python data pipelines', 'invented employer requirement');
   if (behavior === 'stale') fs.appendFileSync('cv.md', '\nSynthetic source changed during evaluation.\n');
   // Fragment the sealed report across structured stream events, as real CLIs do.
   for (let i = 0; i < envelope.length; i += 31) emit(envelope.slice(i, i + 31));
@@ -141,7 +163,7 @@ export function dailyWorkflowFixture(cliId = 'claude') {
       report.trimEnd(), '<</evaluation-report>>', '<</evaluation-json>>', '',
     ].join('\n'));
     fs.writeFileSync(path.join(f.root, 'behavior'), 'valid');
-    fs.writeFileSync(path.join(f.root, 'bin', binary), '#!' + process.execPath + '\n' + worker, { mode: 0o700 });
+    fs.writeFileSync(path.join(f.root, 'bin', binary), '#!' + process.execPath + '\n' + worker.replace('__FIXTURE_ROOT__', JSON.stringify(f.root)), { mode: 0o700 });
 
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
       !/^(CAREER_OPS_|ANTHROPIC_|OPENAI_|CLAUDE|CODEX_|GEMINI_|GOOGLE_API|NODE_OPTIONS$|NODE_PATH$)/.test(key)));

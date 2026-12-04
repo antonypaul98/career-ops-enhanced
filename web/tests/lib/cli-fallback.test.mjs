@@ -29,6 +29,12 @@ test("an installed id is used as-is, with no substitution", () => {
   assert.deepEqual(pickUsableCli("codex", clis("claude", "codex")), { id: "codex", substitutedFrom: null });
 });
 
+test("Antigravity quota requires explicit selection in both fallback directions", () => {
+  assert.deepEqual(pickUsableCli('opencode', [{ id: 'antigravity', installed: true }]), { id: null, substitutedFrom: null });
+  assert.deepEqual(pickUsableCli('antigravity', [{ id: 'opencode', installed: true }]), { id: null, substitutedFrom: null });
+  assert.deepEqual(pickUsableCli('antigravity', [{ id: 'antigravity', installed: true }]), { id: 'antigravity', substitutedFrom: null });
+});
+
 test("a stale id falls back to the sole installed CLI and names what it replaced", () => {
   assert.deepEqual(pickUsableCli("opencode", clis("claude")), { id: "claude", substitutedFrom: "opencode" });
 });

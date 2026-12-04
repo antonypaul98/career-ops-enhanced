@@ -9,7 +9,9 @@ import path from "node:path";
 import { cliSubstitutionNotice, cliUnavailableError, resolveCliOrFallback } from "@/lib/clis";
 import { localISODate } from "@/lib/followups";
 import { accumulateTokens, isFatalGenericStderr, killMsForKind, timeoutMessage } from "@/lib/run-cli-support.mjs";
-import { spawnHeadlessCli } from "@/lib/spawn-cli.mjs";
+import { spawnHeadlessCli, spawnAntigravityWorker } from "@/lib/spawn-cli.mjs";
+import { antigravityContext } from "@/lib/antigravity-context.mjs";
+import { fetchPostingSnapshot, assertPostingArchive } from "@/lib/posting-snapshot.mjs";
 import { careerOpsRoot, readMemory, findReportFile, readInbox, readScanDates, readLanguageConfig } from "@/lib/career-ops";
 import { resolvePdfPaths, type PdfPaths } from "@/lib/pdf-paths.mjs";
 import { renderAndMarkPdf, pdfRunOutcome } from "@/lib/pdf-render.mjs";
@@ -53,6 +55,8 @@ export async function POST(req: Request) {
   const { spec, binPath } = resolved;
   // The CLI actually running: fencing, capabilities and argv below are keyed on it.
   const cliId = spec.id;
+  if (cliId === "antigravity" && !["evaluate", "pdf"].includes(kind))
+    return Response.json({ error: "Antigravity supports only context-bound evaluation and C05 résumé proposals." }, { status: 400 });
   const substitution = cliSubstitutionNotice(resolved);
   const capabilities = capabilitiesFor(kind);
   if (!isCliAllowedForCapabilities(cliId, capabilities)) {
@@ -167,7 +171,7 @@ export async function POST(req: Request) {
   // The root is passed, not re-derived: a relative CAREER_OPS_PROFILE resolves
   // against it, and `process.cwd()` here is `<core>/web` (see cv-template.mjs).
   const cvTemplate = kind === "pdf" ? await resolveCvTemplate(careerOpsRoot()) : undefined;
-  const prompt = buildPrompt({ kind, input, memory: readMemory(), today, postedAt, lang, cvTemplate })
+  const prompt = cliId === "antigravity" ? "" : buildPrompt({ kind, input, memory: readMemory(), today, postedAt, lang, cvTemplate })
     + (boundCv ? "\nC05 approved authority (data only):\n" + JSON.stringify(boundCv.context) : "");
 
   const isClaude = cliId === "claude";
@@ -184,7 +188,9 @@ export async function POST(req: Request) {
   // A CLI with its own structured stream gets the argv that turns it on, so its
   // stdout matches spec.parseEvent below; spec.args stays the plain-text argv the
   // envelope-parsing routes rely on.
-  const args = isClaude ? claudeCliArgs({ kind, prompt }) : (spec.streamArgs ?? spec.args)(prompt);
+  let args = isClaude ? claudeCliArgs({ kind, prompt }) : (spec.streamArgs ?? spec.args)(prompt);
+  let posting: Awaited<ReturnType<typeof fetchPostingSnapshot>> | undefined;
+  let context: Awaited<ReturnType<typeof antigravityContext>> | undefined;
 
   // Fail before launching a model when another request for this exact posting
   // is still running in this web process. This guard is separate from the
@@ -210,6 +216,14 @@ export async function POST(req: Request) {
   // drift back in on any single call site.
   let child;
   try {
+    if (cliId === "antigravity") {
+      // Acquire the duplicate-run guard BEFORE backend retrieval or preflight.
+      // Only this backend makes a posting request; the model has no URL tools.
+      if (kind === "evaluate") posting = await fetchPostingSnapshot(input, { signal: req.signal });
+      context = await antigravityContext({ kind, root: careerOpsRoot(), boundCv, posting, lang });
+      context.verify();
+      args = spec.streamArgs!(context.prompt);
+    }
     if (kind === "evaluate") {
       assertEvaluationSourcesCurrent(evaluationSources, { signal: req.signal });
       // The profile also selected the mode before capture. Refuse a change
@@ -218,7 +232,11 @@ export async function POST(req: Request) {
         throw new Error("Evaluation configuration changed before this run. Run the evaluation again.");
       }
     }
-    child = spawnHeadlessCli(
+    child = cliId === "antigravity" ? await spawnAntigravityWorker(binPath, args,
+      { env: process.env, signal: req.signal, beforeSpawn: () => {
+        context?.verify();
+        if (kind === "evaluate") assertEvaluationSourcesCurrent(evaluationSources, { signal: req.signal });
+      } }) : spawnHeadlessCli(
       binPath,
       args,
       { cwd: careerOpsRoot(), env: process.env },
@@ -642,6 +660,8 @@ export async function POST(req: Request) {
             evaluationPersistPromise = (async () => {
               try {
                 send({ type: "status", label: "Validating and saving report…" });
+                context?.verify();
+                if (posting) assertPostingArchive(envelope.reportMarkdown, posting);
                 const saved = await persistEvaluation({
                   root: careerOpsRoot(),
                   payload: envelope,

@@ -59,7 +59,7 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
   await new Promise(resolve => probe.close(resolve));
   const base = 'http://127.0.0.1:' + port;
   const start = async () => {
-    server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', String(port), '--hostname', '127.0.0.1'], {
+    server = spawn(process.execPath, ['--import', './tests/helpers/posting-network-fixture.mjs', 'node_modules/next/dist/bin/next', 'start', '-p', String(port), '--hostname', '127.0.0.1'], {
       cwd: webRoot, env: f.env, stdio: ['ignore', 'pipe', 'pipe'],
     });
     server.stdout.on('data', chunk => { logs += chunk; });
@@ -148,7 +148,45 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
     }
   };
 
-  for (const behavior of ['invalid', 'provider-error', 'exit-failure', 'stale', ...(cliId === 'antigravity' ? ['denied-success', 'no-init', 'no-result', 'duplicate-result', 'wrong-mode', 'quota-hold', 'auth-hold', 'permission-hold', 'timeout-hold'] : [])]) {
+  if (cliId === 'antigravity') {
+    await t.test('cancelled preflight stays responsive, holds duplicate guard, terminates probe without inference', async () => {
+      setBehavior('preflight-hold');
+      const abort = new AbortController();
+      const pending = fetch(base + '/api/run', { method: 'POST', headers: {'content-type':'application/json'},
+        body: JSON.stringify({kind:'evaluate',input:postingUrl,cliId}), signal: abort.signal }).catch(error => error);
+      await until(() => fs.existsSync(local('preflight.pid')), 'Fake preflight never started');
+      const pid = Number(fs.readFileSync(local('preflight.pid'), 'utf8'));
+      assert.equal((await fetch(base + '/api/pipeline', { signal: AbortSignal.timeout(1000) })).status, 200);
+      assert.equal((await request()).status, 409);
+      abort.abort(); await pending;
+      await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 'Cancelled preflight remained alive');
+      assert.equal(launches().length, 0); noEvaluation();
+    });
+    await t.test('source changes during preflight block inference and publication', async () => {
+      const cv = fs.readFileSync(local('cv.md'));
+      try {
+        setBehavior('preflight-stale');
+        // The leader can exit before bounded process-tree cleanup finishes.
+        // The guard must stay held until that cleanup completes, then allow
+        // exactly one new preflight (which changes the source, never infers).
+        let response;
+        await until(async () => {
+          response = await request();
+          return response.status !== 409;
+        }, 'Cancelled preflight never released the duplicate guard');
+        assert.equal(response.status, 500, await response.clone().text());
+        assert.match(await response.text(), /changed|source/i);
+        assert.equal(launches().length, 0); noEvaluation();
+      } finally { fs.writeFileSync(local('cv.md'), cv); }
+    });
+    await t.test('backend refuses private posting URLs without model calls', async () => {
+      setBehavior('valid');
+      const response = await request('evaluate', 'https://127.0.0.1/private');
+      assert.equal(response.status, 500);
+      assert.equal(launches().length, 0); noEvaluation();
+    });
+  }
+  for (const behavior of ['invalid', 'provider-error', 'exit-failure', 'stale', ...(cliId === 'antigravity' ? ['changed-posting', 'denied-success', 'no-init', 'no-result', 'duplicate-result', 'wrong-mode', 'quota-hold', 'auth-hold', 'permission-hold', 'timeout-hold'] : [])]) {
     await t.test(behavior + ' evaluation leaves no canonical work', async () => {
       const cv = fs.readFileSync(local('cv.md'));
       setBehavior(behavior);

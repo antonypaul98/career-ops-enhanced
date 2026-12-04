@@ -6,10 +6,34 @@ native model catalog before starting a prompt. These metadata checks do not
 invoke inference. A different binary or unavailable model fails closed.
 
 Session settings disable credit fallback and automatic approval, select the
-native provider, deny file writes, commands, unsandboxed commands, MCP and browser
-execution, and deny URL reads for local-only workers. Global settings are not
-edited. Write-capable workers are refused. An unavailable Antigravity selection
-never silently switches to another CLI, including on the Config page.
+native provider, and explicitly deny ALL file reads/writes, URL reads, commands,
+unsandboxed commands, MCP and browser execution. Explicit deny rules also override
+inherited project/shared allows. Global settings are not edited. Antigravity is
+restricted to the structured evaluation/C05 route; other worker routes fail
+before inference. There is no automatic provider substitution to or from it.
+
+The backend retrieves the requested public HTTPS posting with socket-time public
+DNS validation, no redirects/cookies/credentials/proxy, a 15-second deadline and
+1 MB response cap. It requires exactly one complete JobPosting JSON-LD record;
+expired dates, closure/bot banners, ambiguous records and URL mismatches fail
+closed. Sites without this structured source remain unsupported by this adapter;
+there is no fallback to a model URL tool. Retrieved evidence does not confirm
+sponsorship, work authorization, clearance or eligibility.
+
+Only reviewed C05 records, required scoring instructions, targeted preference
+sections and the verified posting reach an empty temporary worker directory.
+Evaluation identity, raw CV/configuration and audit quotes are excluded. PDF
+proposals receive the existing C05 authority and report, including approved
+identity needed for the résumé. API keys, project paths and arbitrary preloads
+are removed from the worker environment; native OAuth configuration remains.
+The prompt travels as exactly one stdin user event followed by EOF, using the
+[documented protocol](https://antigravity.google/docs/cli/headless/#stream-prompts-from-stdin).
+It is never written to a prompt file or exposed in process arguments.
+
+Preflight is asynchronous with one five-second deadline and a 128 KB aggregate
+output limit, plus bounded process-tree cleanup. Cancellation prevents subsequent
+probes/inference. Sources are rechecked after preflight, the duplicate guard stays
+held through cleanup, and the saved report must archive the exact retrieved JD.
 
 The provider emits NDJSON, not Claude events. Only one successful final response
 following a matching model/permission init reaches the existing evaluation or C05
@@ -30,7 +54,11 @@ A preceding invalid model selector was rejected locally with zero turns/tokens;
 the adapter now checks the catalog before sending a prompt.
 
 This proves those local denials, not every native tool or network capability.
-The UI continues to disclose partial verification. A successful real-job model
+The revised deny-all-read/network policy and stdin integration have offline
+regression/production-HTTP coverage, but have NOT consumed another native model
+request. No OS-wide network isolation is claimed: the native client necessarily
+connects to its model service. The UI continues to disclose partial verification.
+A successful real-job model
 evaluation and live résumé generation are **not yet accepted**. Do not retry a
 model or spend quota without owner permission. No paid fallback is authorized.
 
@@ -91,3 +119,18 @@ Rollback is to stop the new server and use the recorded original launcher. Its
 code and original configuration were never replaced. Keep any reports created
 after cutover; rolling back code is not permission to roll back or overwrite data.
 These deployment steps are prepared, not permission to change the daily server.
+
+## December 4 security repair review
+
+The prior combination of candidate-file access and unrestricted `read_url(*)`
+could exfiltrate candidate text through a URL without triggering denial reporting.
+The repair removes both grants and separates trusted retrieval from inference.
+It also closes synchronous-preflight cancellation stalls and automatic selection
+of Antigravity when a different requested provider is unavailable.
+
+The separate AI-assisted review identified missing scoring/target context and
+stale JSON-LD hiding a closed-page banner during implementation. Both are covered
+by focused regressions; backend blacklist enforcement is retained. This is not
+independent human approval. Human review, exact-head CI and an explicitly
+authorized native acceptance remain deployment gates. The daily installation,
+candidate files and automations are unchanged.

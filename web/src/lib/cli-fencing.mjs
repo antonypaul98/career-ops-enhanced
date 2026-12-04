@@ -377,7 +377,7 @@ export function fencingReport({ cliId, cliName, capabilities }) {
     };
   }
   if (cliId === "antigravity") {
-    return { level: "partial", notice: `${cliName} ${PARTIAL_MARKER}: file-write, command and outside-workspace denials passed native testing; network and other tool coverage remain unverified.` };
+    return { level: "partial", notice: `${cliName} ${PARTIAL_MARKER}: context-only worker; file and network tools are denied. Revised network denial remains native-unverified; no OS network sandbox is claimed.` };
   }
   // Codex only. Claude and the verified OpenCode adapter express both axes
   // explicitly, so they are never partial:

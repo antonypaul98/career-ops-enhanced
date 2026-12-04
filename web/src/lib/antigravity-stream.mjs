@@ -34,6 +34,8 @@ export function parseAntigravityEvent(line) {
   }
   if (event?.event !== "result") return null;
   const result = event.result;
+  if (result?.num_turns !== undefined && result.num_turns !== 1)
+    return { error: "Antigravity reported unexpected additional turns. Nothing was published." };
   if (result?.status !== "SUCCESS")
     return { error: antigravityFailure(result?.error || result?.status) || "Antigravity evaluation failed. Nothing was published." };
   if (Array.isArray(result.denied_actions) && result.denied_actions.length)

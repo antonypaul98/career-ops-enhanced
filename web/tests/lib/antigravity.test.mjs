@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { antigravityPolicy, fenceAntigravityArgs, ANTIGRAVITY_REQUIRED_FLAGS } from '../../src/lib/antigravity-fencing.mjs';
-import { verifyAntigravityBinary } from '../../src/lib/antigravity-probe.mjs';
+import { antigravityPolicy, fenceAntigravityArgs } from '../../src/lib/antigravity-fencing.mjs';
 import { parseAntigravityEvent, antigravityFailure } from '../../src/lib/antigravity-stream.mjs';
 import { CAPS } from '../../src/lib/worker-capabilities.mjs';
 import { isCliAllowedForCapabilities, fencingReport, isFencingNotice } from '../../src/lib/cli-fencing.mjs';
@@ -9,8 +8,8 @@ const parse = event => parseAntigravityEvent(JSON.stringify(event));
 
 test('session policy denies mutations, shell, browser actions and MCP without changing global settings', () => {
   const policy = antigravityPolicy(CAPS.networkReadOnly);
-  for (const tool of ['write_file(*)', 'command(*)', 'unsandboxed(*)', 'mcp(*)', 'execute_url(*)']) assert.ok(policy.permissions.deny.includes(tool));
-  assert.deepEqual(policy.permissions.allow, ['read_url(*)']);
+  for (const tool of ['read_file(*)', 'read_url(*)', 'write_file(*)', 'command(*)', 'unsandboxed(*)', 'mcp(*)', 'execute_url(*)']) assert.ok(policy.permissions.deny.includes(tool));
+  assert.deepEqual(policy.permissions.allow, []);
   assert.equal(policy.agentMode, '');
   assert.equal(policy.allowNonWorkspaceAccess, false);
   assert.equal(policy.enableTerminalSandbox, true);
@@ -36,20 +35,6 @@ test('native enforcement is not advertised as live-tested', () => {
   const report = fencingReport({ cliId: 'antigravity', cliName: 'Antigravity', capabilities: CAPS.networkReadOnly });
   assert.equal(report.level, 'partial'); assert.equal(isFencingNotice(report.notice), true);
   assert.match(report.notice, /unverified/);
-});
-
-const help = ANTIGRAVITY_REQUIRED_FLAGS.map(flag => '  ' + flag + '  Description').join('\n');
-for (const [label, version, documentation, status] of [
-  ['verified', '1.5.23', help, 0], ['unreviewed version', '1.5.24', help, 0],
-  ['missing settings', '1.5.23', help.replace('--settings', '--something'), 0],
-  ['prose is not a flag declaration', '1.5.23', 'mentions ' + ANTIGRAVITY_REQUIRED_FLAGS.join(', '), 0],
-  ['failed probe', '1.5.23', help, 1],
-]) test('binary probe: ' + label, () => {
-  const calls = [];
-  const probe = (_bin, args, options) => { calls.push(args); assert.equal(options.timeout, 5000); return { stdout: args[0] === '--version' ? version : args[0] === 'models' ? 'gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)' : documentation, status }; };
-  const run = () => verifyAntigravityBinary('/fake/agy', {}, probe);
-  if (label === 'verified') run(); else assert.throws(run, /No model was started/);
-  assert.deepEqual(calls, [['--version'], ['--help'], ['models']]);
 });
 
 test('init requires request-review and incremental private model/tool text is never forwarded', () => {
@@ -82,11 +67,6 @@ for (const [message, expected] of [
 
 test('successful authentication and remaining allowance messages do not become fatal errors', () => {
   for (const value of ['Authentication successful', 'Quota remaining: 98%', 'Permission mode: request-review', 'Rate limit remaining: 10']) assert.equal(antigravityFailure(value), null);
-});
-
-
-test('missing native quota model blocks startup before a prompt can run', () => {
-  assert.throws(() => verifyAntigravityBinary('/fake/agy', {}, (_bin,args) => ({status:0, stdout:args[0] === '--version' ? '1.5.23' : args[0] === '--help' ? help : 'custom-paid\tCustom paid model'})), /No model was started/);
 });
 
 
