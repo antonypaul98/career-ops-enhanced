@@ -689,7 +689,7 @@ test("OpenCode dashboard uses structured JSONL and early-stop on provider errors
   const clis = readFileSync(resolve(here, "../../src/lib/clis.ts"), "utf8");
   const route = readFileSync(resolve(here, "../../src/app/api/run/route.ts"), "utf8");
   assert.match(clis, /id: "opencode"[^\n]*streamArgs: .*--format", "json"[^\n]*parseEvent: parseOpenCodeEvent/);
-  assert.match(route, /if \(cliId === "opencode" && !providerErrorStopRequested\)/);
+  assert.match(route, /if \(\(cliId === "opencode" \|\| cliId === "antigravity"\) && !providerErrorStopRequested\)/);
   assert.match(route, /runAbort\.abort\(\);\s*childStopper\.stop\(\)/);
-  assert.match(route, /if \(cliId === "opencode" && providerErrorStopRequested\) return close\(\);/);
+  assert.match(route, /if \(\(cliId === "opencode" \|\| cliId === "antigravity"\) && providerErrorStopRequested\) return close\(\);/);
 });

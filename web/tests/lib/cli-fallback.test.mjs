@@ -29,6 +29,12 @@ test("an installed id is used as-is, with no substitution", () => {
   assert.deepEqual(pickUsableCli("codex", clis("claude", "codex")), { id: "codex", substitutedFrom: null });
 });
 
+test("Antigravity quota requires explicit selection in both fallback directions", () => {
+  assert.deepEqual(pickUsableCli('opencode', [{ id: 'antigravity', installed: true }]), { id: null, substitutedFrom: null });
+  assert.deepEqual(pickUsableCli('antigravity', [{ id: 'opencode', installed: true }]), { id: null, substitutedFrom: null });
+  assert.deepEqual(pickUsableCli('antigravity', [{ id: 'antigravity', installed: true }]), { id: 'antigravity', substitutedFrom: null });
+});
+
 test("a stale id falls back to the sole installed CLI and names what it replaced", () => {
   assert.deepEqual(pickUsableCli("opencode", clis("claude")), { id: "claude", substitutedFrom: "opencode" });
 });
@@ -93,4 +99,12 @@ test("cv/ingest/route.ts reports an unavailable CLI before judging PDF eligibili
   assert.ok(unavailable !== -1 && pdfCheck !== -1);
   assert.ok(unavailable < pdfCheck, "the 404 for an unavailable CLI must come before the PDF check");
   assert.doesNotMatch(src, /\?\.spec\.id \?\? cliId/, "the PDF check must not fall back to the stale id");
+});
+
+
+test("Antigravity never falls back to another provider without a new selection", () => {
+  assert.deepEqual(pickUsableCli("antigravity", clis("claude")), { id: null, substitutedFrom: null });
+  assert.deepEqual(pickUsableCli("antigravity", [{id:"antigravity",installed:true}]), {id:"antigravity",substitutedFrom:null});
+  const config = readFileSync(join(API, "../../components/config-form.tsx"), "utf8");
+  assert.match(config, /keepIfInstalled\(prev, list\) \|\| prev === "antigravity"/);
 });

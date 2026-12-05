@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-export async function loadPreviewCandidate({ root, codeRoot }) {
+export async function loadPreviewCandidate({ root, codeRoot, masterOnly = true }) {
   try {
     const authorityModule = await import(/* turbopackIgnore: true */
       pathToFileURL(path.join(codeRoot, "enhanced", "resume-authority.mjs")).href);
@@ -22,9 +22,9 @@ export async function loadPreviewCandidate({ root, codeRoot }) {
     // sent to the model. They are not candidate skill/experience evidence and
     // must not wrongly block otherwise verified CV facts.
     const factualRecords = authority.records.filter(record => record.kind !== "identity");
-    if (authority.contradictions.length || authority.excluded.length || factualRecords.some(
+    if (authority.contradictions.length || authority.excluded.length || (masterOnly && factualRecords.some(
       record => !record.ref.startsWith("master_profile:") ||
-        record.binding?.evidence?.source !== "cv.md")) {
+        record.binding?.evidence?.source !== "cv.md"))) {
       return { ok: false, error: "Candidate authority has exclusions or contradictions; review required." };
     }
     const approvedRecords = authorityModule.proposalAuthority(authority).records

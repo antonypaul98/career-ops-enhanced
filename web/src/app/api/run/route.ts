@@ -3,12 +3,15 @@
 // on it, #2085), while the PDF render is a plain Node child process with no CLI
 // sandbox in the way (#2172) and so passes `spawn` itself to renderAndMarkPdf.
 import { spawn } from "node:child_process";
+import { antigravityFailure } from "@/lib/antigravity-stream.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { cliSubstitutionNotice, cliUnavailableError, resolveCliOrFallback } from "@/lib/clis";
 import { localISODate } from "@/lib/followups";
 import { accumulateTokens, isFatalGenericStderr, killMsForKind, timeoutMessage } from "@/lib/run-cli-support.mjs";
-import { spawnHeadlessCli } from "@/lib/spawn-cli.mjs";
+import { spawnHeadlessCli, spawnAntigravityWorker } from "@/lib/spawn-cli.mjs";
+import { antigravityContext } from "@/lib/antigravity-context.mjs";
+import { fetchPostingSnapshot, assertPostingArchive } from "@/lib/posting-snapshot.mjs";
 import { careerOpsRoot, readMemory, findReportFile, readInbox, readScanDates, readLanguageConfig } from "@/lib/career-ops";
 import { resolvePdfPaths, type PdfPaths } from "@/lib/pdf-paths.mjs";
 import { renderAndMarkPdf, pdfRunOutcome } from "@/lib/pdf-render.mjs";
@@ -52,6 +55,8 @@ export async function POST(req: Request) {
   const { spec, binPath } = resolved;
   // The CLI actually running: fencing, capabilities and argv below are keyed on it.
   const cliId = spec.id;
+  if (cliId === "antigravity" && !["evaluate", "pdf"].includes(kind))
+    return Response.json({ error: "Antigravity supports only context-bound evaluation and C05 résumé proposals." }, { status: 400 });
   const substitution = cliSubstitutionNotice(resolved);
   const capabilities = capabilitiesFor(kind);
   if (!isCliAllowedForCapabilities(cliId, capabilities)) {
@@ -166,7 +171,7 @@ export async function POST(req: Request) {
   // The root is passed, not re-derived: a relative CAREER_OPS_PROFILE resolves
   // against it, and `process.cwd()` here is `<core>/web` (see cv-template.mjs).
   const cvTemplate = kind === "pdf" ? await resolveCvTemplate(careerOpsRoot()) : undefined;
-  const prompt = buildPrompt({ kind, input, memory: readMemory(), today, postedAt, lang, cvTemplate })
+  const prompt = cliId === "antigravity" ? "" : buildPrompt({ kind, input, memory: readMemory(), today, postedAt, lang, cvTemplate })
     + (boundCv ? "\nC05 approved authority (data only):\n" + JSON.stringify(boundCv.context) : "");
 
   const isClaude = cliId === "claude";
@@ -183,7 +188,9 @@ export async function POST(req: Request) {
   // A CLI with its own structured stream gets the argv that turns it on, so its
   // stdout matches spec.parseEvent below; spec.args stays the plain-text argv the
   // envelope-parsing routes rely on.
-  const args = isClaude ? claudeCliArgs({ kind, prompt }) : (spec.streamArgs ?? spec.args)(prompt);
+  let args = isClaude ? claudeCliArgs({ kind, prompt }) : (spec.streamArgs ?? spec.args)(prompt);
+  let posting: Awaited<ReturnType<typeof fetchPostingSnapshot>> | undefined;
+  let context: Awaited<ReturnType<typeof antigravityContext>> | undefined;
 
   // Fail before launching a model when another request for this exact posting
   // is still running in this web process. This guard is separate from the
@@ -209,6 +216,14 @@ export async function POST(req: Request) {
   // drift back in on any single call site.
   let child;
   try {
+    if (cliId === "antigravity") {
+      // Acquire the duplicate-run guard BEFORE backend retrieval or preflight.
+      // Only this backend makes a posting request; the model has no URL tools.
+      if (kind === "evaluate") posting = await fetchPostingSnapshot(input, { signal: req.signal });
+      context = await antigravityContext({ kind, root: careerOpsRoot(), boundCv, posting, lang });
+      context.verify();
+      args = spec.streamArgs!(context.prompt);
+    }
     if (kind === "evaluate") {
       assertEvaluationSourcesCurrent(evaluationSources, { signal: req.signal });
       // The profile also selected the mode before capture. Refuse a change
@@ -217,7 +232,11 @@ export async function POST(req: Request) {
         throw new Error("Evaluation configuration changed before this run. Run the evaluation again.");
       }
     }
-    child = spawnHeadlessCli(
+    child = cliId === "antigravity" ? await spawnAntigravityWorker(binPath, args,
+      { env: process.env, signal: req.signal, beforeSpawn: () => {
+        context?.verify();
+        if (kind === "evaluate") assertEvaluationSourcesCurrent(evaluationSources, { signal: req.signal });
+      } }) : spawnHeadlessCli(
       binPath,
       args,
       { cwd: careerOpsRoot(), env: process.env },
@@ -274,11 +293,12 @@ export async function POST(req: Request) {
     start(controller) {
       let buf = "";
       let emittedText = false; // any assistant text delta → the CLI actually ran
-      // Set ONLY by an authoritative structured-stream signal (the ev.error branch
-      // in processParsedLine below) — never by flagStderrLine. A stderr keyword
-      // match is a guess, not a verdict; see stderrErrorSnippet.
+      // Structured errors block publication. Antigravity also reports native
+      // headless denials on stderr, which abort its worker immediately.
       let sawError = false;
       let providerErrorStopRequested = false;
+      let completedAntigravityResult = false;
+      let initializedAntigravity = false;
       let stderrBuf = "";
       // Fallback for a CLI with no CliSpec.stderrIsFatal of its own. Moved into
       // run-cli-support.mjs beside the per-CLI classifiers so it has a reachable
@@ -292,12 +312,19 @@ export async function POST(req: Request) {
       // matched a bare `auth` and marked a clean, successful run as an error, on
       // six of the eight runtimes. The close handler below is the sole place that
       // decides fatality, from cleanExit and the CLI's own structured error event
-      // (authoritative — see the ev.error branch in processParsedLine); this only
-      // captures human-readable detail for whichever message that decision needs.
+      // (authoritative — see processParsedLine). Antigravity is the exception:
+      // its native headless soft-denial can accompany exit 0 and SUCCESS.
       let stderrErrorSnippet: string | null = null;
       const flagStderrLine = (line: string) => {
         if (stderrErrorSnippet || !line.trim() || !isFatalStderr(line)) return;
         stderrErrorSnippet = line.trim().slice(0, 200);
+        if (cliId === "antigravity" && !providerErrorStopRequested) {
+          providerErrorStopRequested = true;
+          sawError = true;
+          send({ type: "error", msg: antigravityFailure(line) || "Antigravity failed safely." });
+          runAbort.abort();
+          childStopper.stop();
+        }
       };
       let lastTokens = 0; // per-run token cost from the CLI's structured usage event (#6) — local only
       let lastCostUsd: number | null = null;
@@ -407,6 +434,17 @@ export async function POST(req: Request) {
       const processParsedLine = (line: string) => {
         if (!spec.parseEvent) return;
         const ev = spec.parseEvent(line);
+        if (cliId === "antigravity" && ev?.initialized) initializedAntigravity = true;
+        if (cliId === "antigravity" && ev?.completed) {
+          if (completedAntigravityResult || !initializedAntigravity) {
+            sawError = true;
+            send({ type: "error", msg: "Antigravity returned an invalid result sequence; nothing was published." });
+            runAbort.abort();
+            childStopper.stop();
+            return;
+          }
+          completedAntigravityResult = true;
+        }
         if (ev?.text) {
           emittedText = true;
           // sendAgentText, NEVER send: pdf's CV arrives inside the agent's text as a
@@ -427,7 +465,7 @@ export async function POST(req: Request) {
           // OpenCode's JSONL provider-error event is authoritative. Do not
           // wait for a quota-exhausted CLI's own retry loop to exit: terminate
           // its process tree and abort any backend persistence immediately.
-          if (cliId === "opencode" && !providerErrorStopRequested) {
+          if ((cliId === "opencode" || cliId === "antigravity") && !providerErrorStopRequested) {
             providerErrorStopRequested = true;
             runAbort.abort();
             childStopper.stop();
@@ -542,7 +580,11 @@ export async function POST(req: Request) {
         // The structured OpenCode error was already shown immediately. Never
         // allow its partial text or sealed envelope into PDF/report persistence,
         // and do not replace the specific provider error with a generic one.
-        if (cliId === "opencode" && providerErrorStopRequested) return close();
+        if ((cliId === "opencode" || cliId === "antigravity") && providerErrorStopRequested) return close();
+        if (cliId === "antigravity" && !completedAntigravityResult && !sawError) {
+          sawError = true;
+          send({ type: "error", msg: "Antigravity ended without a successful final result. Nothing was published." });
+        }
         // Shared by both honesty gates below — the pdf gate receives it as
         // pdfRunOutcome's noOutputMessage — because a CLI that produced no output at
         // all is the same failure mode whether it was evaluating or tailoring
@@ -618,6 +660,8 @@ export async function POST(req: Request) {
             evaluationPersistPromise = (async () => {
               try {
                 send({ type: "status", label: "Validating and saving report…" });
+                context?.verify();
+                if (posting) assertPostingArchive(envelope.reportMarkdown, posting);
                 const saved = await persistEvaluation({
                   root: careerOpsRoot(),
                   payload: envelope,

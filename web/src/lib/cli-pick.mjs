@@ -46,8 +46,11 @@ export function keepIfInstalled(id, clis) {
 export function pickUsableCli(id, clis) {
   const kept = keepIfInstalled(id, clis);
   if (kept) return { id: kept, substitutedFrom: null };
+  // Antigravity selection is tied to native subscription quota and disabled credits.
+  // Another installed CLI has no equivalent cost authorization.
+  if (id === "antigravity") return { id: null, substitutedFrom: null };
   const sole = pickSoleInstalled(clis);
-  return sole ? { id: sole, substitutedFrom: id || null } : { id: null, substitutedFrom: null };
+  return sole && sole !== "antigravity" ? { id: sole, substitutedFrom: id || null } : { id: null, substitutedFrom: null };
 }
 
 /** Installed CLI ids, for an error that tells the user what they can pick. */

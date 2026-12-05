@@ -79,7 +79,8 @@ export function ConfigForm() {
           // A restored id whose CLI is no longer installed must not stick: it
           // would stay selected and save() would write it straight back, so
           // "open Config and click Save config" could never clear it (#4012).
-          if (keepIfInstalled(prev, list)) return prev;
+          // Antigravity is a cost-bound choice: require an explicit replacement.
+          if (keepIfInstalled(prev, list) || prev === "antigravity") return prev;
           const auto = pickDefaultInstalled(list);
           if (!auto) return "";
           if (!readSavedCliId()) persistCliId(auto);

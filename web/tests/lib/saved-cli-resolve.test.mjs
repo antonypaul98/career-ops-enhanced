@@ -178,3 +178,12 @@ test("the /api/clis fetch is bounded, and a timeout falls back to the saved id",
   assert.equal(await resolveCliId(), "claude");
   assert.ok(init?.signal instanceof AbortSignal, "fetch('/api/clis') must carry an AbortSignal");
 });
+
+
+test("unavailable Antigravity stays saved and requires explicit provider selection", async () => {
+  const store = stubEnv({saved:"antigravity", clis:[{id:"claude",installed:true},{id:"antigravity",installed:false}]});
+  const notices = [];
+  assert.equal(await resolveCliId((...args) => notices.push(args)), null);
+  assert.equal(savedCliId(store), "antigravity");
+  assert.deepEqual(notices, [["antigravity",null]]);
+});

@@ -35,6 +35,7 @@
 
 import { verifyClaudeArgs } from "./claude-invocation.mjs";
 import { fenceOpenCodeArgs } from "./opencode-fencing.mjs";
+import { fenceAntigravityArgs } from "./antigravity-fencing.mjs";
 
 /** Codex sandbox policies, in the spelling `sandbox_mode` accepts. */
 const CODEX_READ_ONLY = "read-only";
@@ -55,7 +56,7 @@ const CODEX_WORKSPACE_WRITE = "workspace-write";
  */
 export function isCliAllowedForCapabilities(cliId, { writes }) {
   // OpenCode is verified only for read-only workers; canonical persistence stays in the backend.
-  if (cliId === "opencode" && writes) return false;
+  if ((cliId === "opencode" || cliId === "antigravity") && writes) return false;
   return !writes || Object.hasOwn(FENCERS, cliId);
 }
 
@@ -332,7 +333,8 @@ export const CODEX_REQUIRED_EXEC_FLAGS = Object.freeze([
  * appear to expose
  * `--approval-mode` plus a container `--sandbox` (needs Docker/Podman), copilot
  * `--allow-tool`/`--deny-tool`, opencode a config-file `permission` block, and
- * antigravity has no public documentation found. Each needs probing on a box that
+ * Antigravity has a version-pinned adapter with local denial checks; its wider
+ * tool coverage remains unverified. Each needs probing on a box that
  * has it — the issue is explicit that an unverifiable claim must warn rather than
  * assert enforcement.
  *
@@ -342,6 +344,7 @@ const FENCERS = Object.freeze({
   claude: verifyClaudeArgs,
   codex: fenceCodexArgs,
   opencode: fenceOpenCodeArgs,
+  antigravity: fenceAntigravityArgs,
 });
 
 /**
@@ -372,6 +375,9 @@ export function fencingReport({ cliId, cliName, capabilities }) {
       level: "none",
       notice: `${cliName} ${UNFENCED_MARKER} — this agent runs with its default access`,
     };
+  }
+  if (cliId === "antigravity") {
+    return { level: "partial", notice: `${cliName} ${PARTIAL_MARKER}: context-only worker; file and network tools are denied. Revised network denial remains native-unverified; no OS network sandbox is claimed.` };
   }
   // Codex only. Claude and the verified OpenCode adapter express both axes
   // explicitly, so they are never partial:

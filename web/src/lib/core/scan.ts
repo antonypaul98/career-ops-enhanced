@@ -206,6 +206,9 @@ function runScanner(
       // a still-live role here; the UI already labels roles in the pipeline or
       // tracker, while the scanner still deduplicates URLs within this run.
       "--include-seen",
+      // Reuse the core's random sample instead of repeatedly taking the same
+      // alphabetical prefix of a capped catalogue. Dry runs never resume.
+      "--shuffle",
       "--since",
       String(Math.max(1, filters.sinceDays || 7)),
       "--ats",

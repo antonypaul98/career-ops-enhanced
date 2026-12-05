@@ -55,8 +55,10 @@ test("SPA job identities stay distinct while tracking links cannot duplicate a w
 test("route rejects duplicate evaluations before spawn and releases on every exit path", () => {
   const route = readFileSync(new URL("../../src/app/api/run/route.ts", import.meta.url), "utf8");
   const guard = route.indexOf("const releaseEvaluation = kind === \"evaluate\"");
-  const spawn = route.indexOf("child = spawnHeadlessCli(");
-  assert.ok(guard !== -1 && guard < spawn, "duplicate check must precede model launch");
+  for (const call of ['await spawnAntigravityWorker(', ': spawnHeadlessCli(', 'await fetchPostingSnapshot(']) {
+    const start = route.indexOf(call);
+    assert.ok(guard !== -1 && start > guard, "duplicate check must precede retrieval/preflight/model launch: " + call);
+  }
   assert.match(route, /if \(kind === "evaluate" && !releaseEvaluation\)/);
   assert.match(route, /releaseEvaluation\?\.\(\);/);
   assert.ok((route.match(/releaseEvaluation\?\.\(\);/g) ?? []).length >= 2,

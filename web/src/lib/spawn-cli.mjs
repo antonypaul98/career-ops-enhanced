@@ -2,6 +2,59 @@ import { spawn } from "node:child_process";
 import { prepareOpenCodeReadOnlyLaunch } from "./opencode-readonly.mjs";
 import { fenceArgs } from "./cli-fencing.mjs";
 import { prepareCliLaunch } from "./cli-launch.mjs";
+import { verifyAntigravityBinary } from "./antigravity-probe.mjs";
+import { installAntigravityToolGuard } from "./antigravity-tool-guard.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createProcessTreeStopper } from "./process-tree.mjs";
+
+const antigravityPrepared = Symbol("backend-context-only");
+export function antigravityEnvironment(env = {}) {
+  // Preserve native OAuth/config discovery and executable/TLS basics, not API
+  // keys, arbitrary NODE_OPTIONS preloads, project paths or unrelated secrets.
+  const names = new Set(["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATH", "Path",
+    "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "TMPDIR",
+    "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"]);
+  return Object.fromEntries(Object.entries(env).filter(([key]) => names.has(key)));
+}
+
+/** Only the structured /api/run flow supplies a complete backend-owned prompt.
+ * Other routes must not silently run a tool-starved or unvalidated AGY result. */
+export async function spawnAntigravityWorker(binPath, args, options) {
+  if (args.length !== 4 || args[0] !== "-p" || typeof args[1] !== "string" || !args[1].trim() || args[2] !== "--output-format" || args[3] !== "stream-json")
+    throw new Error("Antigravity requires the validated structured evaluation/PDF route.");
+  if (Buffer.byteLength(args[1] || '', "utf8") > 500_000)
+    throw new Error("Antigravity context exceeds the safe invocation limit. No model was started.");
+  const env = antigravityEnvironment(options.env);
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "career-ops-agy-"));
+  const cleanup = () => fs.rmSync(cwd, { recursive: true, force: true });
+  try {
+    const verifyToolGuard = installAntigravityToolGuard(cwd);
+    const launch = prepareCliLaunch(binPath, []);
+    await verifyAntigravityBinary(launch.command, { ...options, cwd, env });
+    options.signal?.throwIfAborted();
+    options.beforeSpawn?.();
+    options.signal?.throwIfAborted();
+    verifyToolGuard();
+    const { signal, beforeSpawn, ...spawnOptions } = options;
+    // One documented stdin user event followed by EOF: no argv size limit,
+    // process-list candidate disclosure, prompt files or additional turns.
+    const child = spawnHeadlessCli(binPath, ["--input-format", "stream-json", "--output-format", "stream-json"], { ...spawnOptions, cwd, env }, {
+      cliId: "antigravity", capabilities: { writes: false, network: false },
+      [antigravityPrepared]: true,
+      stdin: JSON.stringify({ event: "user", message: { content: args[1] } }) + "\n",
+    });
+    const stopper = createProcessTreeStopper(child);
+    const abort = () => stopper.stop();
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
+    const settled = () => { signal?.removeEventListener("abort", abort); stopper.settled(); cleanup(); };
+    child.once("close", settled);
+    child.once("error", settled);
+    return child;
+  } catch (error) { cleanup(); throw error; }
+}
 
 // Plain .mjs (same pattern as tracker-table.mjs/clean-chips.mjs) so
 // tests/lib/spawn-cli.test.mjs can import it directly under Node. Import it with the
@@ -69,6 +122,8 @@ export function spawnHeadlessCli(binPath, args, options, fencing) {
   // shell, so launch the .js/.exe it wraps (a no-op elsewhere; cli-launch.mjs).
   // After fencing, so the fencers see the CLI's own argv rather than node's.
   const launch = prepareCliLaunch(binPath, fencedArgs);
+  if (fencing.cliId === "antigravity" && !fencing[antigravityPrepared])
+    throw new Error("Antigravity requires asynchronous preflight and backend-supplied context via the evaluation/PDF route.");
   const openCode = fencing.cliId === "opencode"
     ? prepareOpenCodeReadOnlyLaunch(launch.command, { cwd: options.cwd, env: options.env, capabilities: fencing.capabilities, streaming: launch.args.includes("--format") && launch.args.includes("json") })
     : null;

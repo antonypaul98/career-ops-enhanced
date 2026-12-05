@@ -20,10 +20,10 @@ async function until(check, message, timeout = 10_000) {
   assert.fail(message);
 }
 
-test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP review', {
+for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation → canonical tracker → C05 PDF → read-only HTTP review', {
   skip: process.env.DAILY_ROUTE_ACCEPTANCE !== '1', timeout: 150_000,
 }, async t => {
-  const f = dailyWorkflowFixture();
+  const f = dailyWorkflowFixture(cliId);
   let server;
   let logs = '';
   const local = name => path.join(f.root, name);
@@ -59,7 +59,7 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
   await new Promise(resolve => probe.close(resolve));
   const base = 'http://127.0.0.1:' + port;
   const start = async () => {
-    server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', String(port), '--hostname', '127.0.0.1'], {
+    server = spawn(process.execPath, ['--import', './tests/helpers/posting-network-fixture.mjs', 'node_modules/next/dist/bin/next', 'start', '-p', String(port), '--hostname', '127.0.0.1'], {
       cwd: webRoot, env: f.env, stdio: ['ignore', 'pipe', 'pipe'],
     });
     server.stdout.on('data', chunk => { logs += chunk; });
@@ -92,10 +92,13 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
     assert.match(history.note, /not approval/);
     assert.deepEqual(fs.readFileSync(local('data/applications.md')), initialTracker);
   });
-  const setBehavior = name => fs.writeFileSync(local('behavior'), name);
+  const setBehavior = name => {
+    fs.rmSync(local('worker.pid'), { force: true });
+    fs.writeFileSync(local('behavior'), name);
+  };
   const request = (kind = 'evaluate', input = postingUrl) => fetch(base + '/api/run', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ kind, input, cliId: 'claude' }), signal: AbortSignal.timeout(60_000),
+    body: JSON.stringify({ kind, input, cliId }), signal: AbortSignal.timeout(60_000),
   });
   const run = async (kind, input) => {
     const response = await request(kind, input);
@@ -103,6 +106,15 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
     const raw = await response.text();
     return { raw, events: raw.trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) };
   };
+  if (cliId === 'claude') await t.test('absent Antigravity cannot fall back to the installed provider', async () => {
+    const response = await fetch(base + '/api/run', {
+      method: 'POST', headers: {'content-type':'application/json'},
+      body: JSON.stringify({kind:'evaluate',input:postingUrl,cliId:'antigravity'}),
+    });
+    assert.equal(response.status, 404);
+    assert.equal(fs.existsSync(local('launches.jsonl')), false);
+    assert.deepEqual(fs.readFileSync(local('data/applications.md')), initialTracker);
+  });
   const launches = () => fs.existsSync(local('launches.jsonl'))
     ? fs.readFileSync(local('launches.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
   const files = (directory, depth = 0) => {
@@ -136,7 +148,45 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
     }
   };
 
-  for (const behavior of ['invalid', 'provider-error', 'exit-failure', 'stale']) {
+  if (cliId === 'antigravity') {
+    await t.test('cancelled preflight stays responsive, holds duplicate guard, terminates probe without inference', async () => {
+      setBehavior('preflight-hold');
+      const abort = new AbortController();
+      const pending = fetch(base + '/api/run', { method: 'POST', headers: {'content-type':'application/json'},
+        body: JSON.stringify({kind:'evaluate',input:postingUrl,cliId}), signal: abort.signal }).catch(error => error);
+      await until(() => fs.existsSync(local('preflight.pid')), 'Fake preflight never started');
+      const pid = Number(fs.readFileSync(local('preflight.pid'), 'utf8'));
+      assert.equal((await fetch(base + '/api/pipeline', { signal: AbortSignal.timeout(1000) })).status, 200);
+      assert.equal((await request()).status, 409);
+      abort.abort(); await pending;
+      await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 'Cancelled preflight remained alive');
+      assert.equal(launches().length, 0); noEvaluation();
+    });
+    await t.test('source changes during preflight block inference and publication', async () => {
+      const cv = fs.readFileSync(local('cv.md'));
+      try {
+        setBehavior('preflight-stale');
+        // The leader can exit before bounded process-tree cleanup finishes.
+        // The guard must stay held until that cleanup completes, then allow
+        // exactly one new preflight (which changes the source, never infers).
+        let response;
+        await until(async () => {
+          response = await request();
+          return response.status !== 409;
+        }, 'Cancelled preflight never released the duplicate guard');
+        assert.equal(response.status, 500, await response.clone().text());
+        assert.match(await response.text(), /changed|source/i);
+        assert.equal(launches().length, 0); noEvaluation();
+      } finally { fs.writeFileSync(local('cv.md'), cv); }
+    });
+    await t.test('backend refuses private posting URLs without model calls', async () => {
+      setBehavior('valid');
+      const response = await request('evaluate', 'https://127.0.0.1/private');
+      assert.equal(response.status, 500);
+      assert.equal(launches().length, 0); noEvaluation();
+    });
+  }
+  for (const behavior of ['invalid', 'provider-error', 'exit-failure', 'stale', ...(cliId === 'antigravity' ? ['changed-posting', 'denied-success', 'tool-success', 'no-init', 'no-result', 'duplicate-result', 'wrong-mode', 'quota-hold', 'auth-hold', 'permission-hold', 'timeout-hold'] : [])]) {
     await t.test(behavior + ' evaluation leaves no canonical work', async () => {
       const cv = fs.readFileSync(local('cv.md'));
       setBehavior(behavior);
@@ -148,6 +198,11 @@ test('daily evaluation → canonical tracker → C05 PDF → read-only HTTP revi
         assert.doesNotMatch(raw, /Synthetic candidate facts only|work_auth:|<<evaluation-report>>/,
           'Sealed report must remain private in streamed logs');
         noEvaluation();
+        if (behavior.endsWith('-hold')) {
+          assert.doesNotMatch(raw, /PRIVATE/);
+          const pid = Number(fs.readFileSync(local('worker.pid'), 'utf8'));
+          await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 'Provider failure left a running worker');
+        }
       } finally { fs.writeFileSync(local('cv.md'), cv); }
     });
   }
