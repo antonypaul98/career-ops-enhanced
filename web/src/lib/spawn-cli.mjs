@@ -3,6 +3,7 @@ import { prepareOpenCodeReadOnlyLaunch } from "./opencode-readonly.mjs";
 import { fenceArgs } from "./cli-fencing.mjs";
 import { prepareCliLaunch } from "./cli-launch.mjs";
 import { verifyAntigravityBinary } from "./antigravity-probe.mjs";
+import { installAntigravityToolGuard } from "./antigravity-tool-guard.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -29,11 +30,13 @@ export async function spawnAntigravityWorker(binPath, args, options) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "career-ops-agy-"));
   const cleanup = () => fs.rmSync(cwd, { recursive: true, force: true });
   try {
+    const verifyToolGuard = installAntigravityToolGuard(cwd);
     const launch = prepareCliLaunch(binPath, []);
     await verifyAntigravityBinary(launch.command, { ...options, cwd, env });
     options.signal?.throwIfAborted();
     options.beforeSpawn?.();
     options.signal?.throwIfAborted();
+    verifyToolGuard();
     const { signal, beforeSpawn, ...spawnOptions } = options;
     // One documented stdin user event followed by EOF: no argv size limit,
     // process-list candidate disclosure, prompt files or additional turns.

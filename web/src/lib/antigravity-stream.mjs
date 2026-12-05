@@ -8,7 +8,7 @@ export function antigravityFailure(value) {
     return "Antigravity usage limit reached. Stopped without retry or paid-credit fallback.";
   if (/unauth|authentication[\s\S]*(?:fail|error|required)|(?:required|please|must)[\s\S]*(?:login|sign.?in)|invalid.*token|expired.*token|\b401\b/i.test(text))
     return "Antigravity authentication is unavailable. Sign in interactively before retrying.";
-  if (/permission[\s\S]*(?:denied|reject)|soft.denied|denied.*tool|not allowed/i.test(text))
+  if (/permission[\s\S]*(?:denied|reject)|soft.denied|denied.*tool|not allowed|CAREER_OPS_TOOL_DENIED/i.test(text))
     return "Antigravity denied a required tool. Nothing was published; review the worker permissions.";
   if (/timeout|timed.out|deadline/i.test(text)) return "Antigravity timed out. Nothing was published.";
   return null;
@@ -27,6 +27,8 @@ export function parseAntigravityEvent(line) {
     if (!step || step.step_type === "user_input") return null;
     const failure = step.tool_info?.error;
     if (failure) return { error: antigravityFailure(failure.message) || "Antigravity could not read a required source. Nothing was published." };
+    if (step.step_type === "tool")
+      return { error: "Antigravity attempted a forbidden tool. Nothing was published." };
     // Never expose tool parameters/output, reasoning, candidate text or partial
     // reports. The final response is handled exactly once through the existing
     // evaluation/C05 envelope filters; result.response repeats streamed deltas.

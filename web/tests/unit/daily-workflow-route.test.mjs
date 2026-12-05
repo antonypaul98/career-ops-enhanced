@@ -186,7 +186,7 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
       assert.equal(launches().length, 0); noEvaluation();
     });
   }
-  for (const behavior of ['invalid', 'provider-error', 'exit-failure', 'stale', ...(cliId === 'antigravity' ? ['changed-posting', 'denied-success', 'no-init', 'no-result', 'duplicate-result', 'wrong-mode', 'quota-hold', 'auth-hold', 'permission-hold', 'timeout-hold'] : [])]) {
+  for (const behavior of ['invalid', 'provider-error', 'exit-failure', 'stale', ...(cliId === 'antigravity' ? ['changed-posting', 'denied-success', 'tool-success', 'no-init', 'no-result', 'duplicate-result', 'wrong-mode', 'quota-hold', 'auth-hold', 'permission-hold', 'timeout-hold'] : [])]) {
     await t.test(behavior + ' evaluation leaves no canonical work', async () => {
       const cv = fs.readFileSync(local('cv.md'));
       setBehavior(behavior);

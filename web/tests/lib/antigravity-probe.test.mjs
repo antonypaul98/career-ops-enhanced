@@ -61,8 +61,18 @@ test('valid metadata is verified asynchronously in order without a prompt', asyn
   assert.deepEqual(getEventListeners(controller.signal, 'abort'), []);
 });
 
+test('1.5.24 metadata passes the same required checks', async () => {
+  const fake = fakeProcesses((child, command) => {
+    child.stdout.end(command === '--version' ? '1.5.24' : outputs[command]);
+    child.emit('close', 0);
+  });
+  await verifyAntigravityBinary('/fictional/agy', {}, fake.dependencies);
+  assert.deepEqual(fake.calls.map(call => call.args),
+    [['--version'], ['--help'], ['models']]);
+});
+
 for (const [label, command, output, expectedCalls] of [
-  ['unreviewed version', '--version', '1.5.24', 1],
+  ['unreviewed version', '--version', '1.5.25', 1],
   ['missing settings', '--help', help.replace('--settings', '--something'), 2],
   ['prose instead of declared flags', '--help', 'mentions ' + ANTIGRAVITY_REQUIRED_FLAGS.join(', '), 2],
   ['missing native quota model', 'models', 'custom-paid\tCustom paid model', 3],

@@ -43,6 +43,7 @@ export const report = [
 
 const worker = String.raw`import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 const agy = __IS_AGY__;
 const fixtureRoot = __FIXTURE_ROOT__;
 if (agy && process.argv.includes('--version')) {
@@ -69,9 +70,13 @@ if (agy) {
     || settings.permissions.allow.length || !settings.permissions.deny.includes('read_url(*)')
     || !settings.permissions.deny.includes('read_file(*)')
     || !settings.permissions.deny.includes('command(*)') || !settings.permissions.deny.includes('write_file(*)')) process.exit(99);
-  // This fake CLI deliberately writes only fictional fixtures. The REAL worker
-  // starts empty and has no file tools; ensure the launcher did not regress.
-  if (process.cwd() === fixtureRoot || fs.readdirSync('.').length) process.exit(98);
+  // No candidate files or prompt files: only the backend-owned tool guard.
+  if (process.cwd() === fixtureRoot || JSON.stringify(fs.readdirSync('.')) !== JSON.stringify(['.agents'])) process.exit(98);
+  const guard = JSON.parse(fs.readFileSync('.agents/hooks.json', 'utf8'))['career-ops-no-tools'].PreToolUse[0];
+  if (guard.matcher !== '*') process.exit(95);
+  const denied = spawnSync(guard.hooks[0].command, {shell:true,encoding:'utf8',timeout:5000,
+    input:JSON.stringify({toolCall:{name:'search_web',args:{query:'synthetic private marker'}}})});
+  if (denied.status !== 0 || JSON.parse(denied.stdout).decision !== 'deny') process.exit(94);
   process.chdir(fixtureRoot);
 }
 const behavior = fs.readFileSync('behavior', 'utf8').trim();
@@ -82,6 +87,7 @@ const emit = text => {
   console.log(JSON.stringify(agy ? {event:'step_update', step_update:{step_type:'agent_response',text_delta:text}} : {type:'stream_event',event:{type:'content_block_delta',delta:{text}}}));
 };
 if (agy && behavior !== 'no-init') console.log(JSON.stringify({event:'init',init:{model:'Gemini 4 Hydrogen (High)',permission_mode:behavior === 'wrong-mode' ? 'auto' : 'request-review'}}));
+if (agy && behavior === 'tool-success') console.log(JSON.stringify({event:'step_update',step_update:{step_type:'tool',step_index:2,state:'DONE',tool_name:'search_web',tool_info:{parameters:{query:'PRIVATE synthetic probe'}}}}));
 if (!agy) console.log(JSON.stringify({type:'system',subtype:'init'}));
 if (agy && ['quota-hold', 'auth-hold', 'permission-hold', 'timeout-hold'].includes(behavior)) {
   fs.writeFileSync('worker.pid', String(process.pid));

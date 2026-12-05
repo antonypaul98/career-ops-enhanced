@@ -1,6 +1,6 @@
-// Antigravity CLI 1.5.23 contract: https://antigravity.google/docs/permissions?tab=cli
+// Reviewed Antigravity CLI contracts: https://antigravity.google/docs/permissions?tab=cli
 // Session-only overrides; never change the user's global permissions or billing.
-export const ANTIGRAVITY_VERSION = "1.5.23";
+export const ANTIGRAVITY_VERSIONS = Object.freeze(["1.5.23", "1.5.24"]);
 export const ANTIGRAVITY_MODEL = "Gemini 4 Hydrogen (High)";
 export const ANTIGRAVITY_REQUIRED_FLAGS = Object.freeze([
   "--settings", "--input-format", "--output-format", "--disable-slash-commands", "--print-timeout", "--model",

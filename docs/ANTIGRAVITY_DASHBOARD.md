@@ -1,9 +1,9 @@
 # Antigravity dashboard acceptance and upgrade boundary
 
-The dashboard adapter supports native Antigravity CLI **1.5.23** and the catalog
+The dashboard adapter supports exactly native Antigravity CLI **1.5.23 and 1.5.24** and the catalog
 entry **Gemini 4 Hydrogen (High)**. It checks version, declared flags and the
 native model catalog before starting a prompt. These metadata checks do not
-invoke inference. A different binary or unavailable model fails closed.
+invoke inference. Unknown versions or an unavailable model fail closed.
 
 Session settings disable credit fallback and automatic approval, select the
 native provider, and explicitly deny ALL file reads/writes, URL reads, commands,
@@ -20,8 +20,21 @@ closed. Sites without this structured source remain unsupported by this adapter;
 there is no fallback to a model URL tool. Retrieved evidence does not confirm
 sponsorship, work authorization, clearance or eligibility.
 
+Permission-category denials alone are insufficient: a December 4 native 1.5.24
+probe executed `search_web` despite `read_url(*)` being denied. Every worker now
+also receives a backend-owned `.agents/hooks.json` in its temporary workspace.
+The documented wildcard `PreToolUse` hook returns `decision: deny` for every tool,
+including web search, browser/MCP operations, delegation and future tool names.
+Its command consumes no candidate facts and returns only a fixed denial. The
+launcher rejects a missing, replaced or changed guard before inference; no global
+hooks or settings are edited. See [Antigravity's hook contract](https://antigravity.google/docs/hooks?tab=cli#pretooluse).
+The parser also rejects every tool event, even a successful one with no error,
+before report/PDF/tracker publication. This publication check alone cannot undo
+an outbound request; native enforcement of the pre-tool hook is a separate gate.
+
 Only reviewed C05 records, required scoring instructions, targeted preference
-sections and the verified posting reach an empty temporary worker directory.
+sections and the verified posting reach the worker through stdin. Its temporary
+directory contains only the backend-owned tool guard, with no candidate files.
 Evaluation identity, raw CV/configuration and audit quotes are excluded. PDF
 proposals receive the existing C05 authority and report, including approved
 identity needed for the résumé. API keys, project paths and arbitrary preloads
@@ -54,10 +67,20 @@ A preceding invalid model selector was rejected locally with zero turns/tokens;
 the adapter now checks the catalog before sending a prompt.
 
 This proves those local denials, not every native tool or network capability.
-The revised deny-all-read/network policy and stdin integration have offline
-regression/production-HTTP coverage, but have NOT consumed another native model
-request. No OS-wide network isolation is claimed: the native client necessarily
-connects to its model service. The UI continues to disclose partial verification.
+Later December 4 probes verified single-prompt stdin handling and file denial.
+The URL-only attempt on the original version pin stopped before inference when
+the CLI had updated to 1.5.24. The owner supplied a narrow compatibility patch
+allowing only 1.5.23 and 1.5.24; unknown versions remain blocked.
+
+One separately authorized outbound probe on that patch used 16,270 tokens and
+observed a successful fictional `search_web` call with actual search results.
+No `read_url_content` call occurred: tool inventory and the model's own assertions
+are not execution evidence. No private data was used. That confirmed search leak
+motivated the wildcard hook above. Native validation of the new hook remains
+pending separate authorization; do not deploy on offline tests alone.
+No OS-wide network isolation is claimed: the native client necessarily connects
+to its model service. Hook-runtime failure behavior must not be assumed from
+unit tests. The UI continues to disclose partial verification.
 A successful real-job model
 evaluation and live résumé generation are **not yet accepted**. Do not retry a
 model or spend quota without owner permission. No paid fallback is authorized.
@@ -131,6 +154,8 @@ of Antigravity when a different requested provider is unavailable.
 The separate AI-assisted review identified missing scoring/target context and
 stale JSON-LD hiding a closed-page banner during implementation. Both are covered
 by focused regressions; backend blacklist enforcement is retained. This is not
-independent human approval. Human review, exact-head CI and an explicitly
-authorized native acceptance remain deployment gates. The daily installation,
+independent human approval. The subsequent native search finding supersedes the
+earlier no-blocking-findings review conclusion until the new guard is verified.
+Human review, exact-head CI and explicitly authorized native acceptance remain
+deployment gates. The daily installation,
 candidate files and automations are unchanged.
