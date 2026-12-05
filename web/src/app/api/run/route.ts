@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { antigravityFailure } from "@/lib/antigravity-stream.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { cliSubstitutionNotice, cliUnavailableError, resolveCli, resolveCliOrFallback } from "@/lib/clis";
+import { cliSubstitutionNotice, cliUnavailableError, resolveCliOrFallback } from "@/lib/clis";
 import { localISODate } from "@/lib/followups";
 import { accumulateTokens, isFatalGenericStderr, killMsForKind, timeoutMessage } from "@/lib/run-cli-support.mjs";
 import { spawnHeadlessCli, spawnAntigravityWorker } from "@/lib/spawn-cli.mjs";
@@ -55,14 +55,11 @@ export async function POST(req: Request) {
     );
   }
 
-  const direct = body.strictAntigravity === true
-    ? resolveCli("antigravity")
-    : null;
-
-  const resolved = body.strictAntigravity === true
-    ? (direct ? { ...direct, substitutedFrom: null } : null)
-    : resolveCliOrFallback(requestedCliId);
-  if (!resolved) {
+  // The shared resolver already forbids substitutions to or from Antigravity.
+  // Keep a second explicit guard for qualification runs at the route boundary.
+  const resolved = resolveCliOrFallback(requestedCliId);
+  if (!resolved || (body.strictAntigravity === true &&
+      (resolved.spec.id !== "antigravity" || resolved.substitutedFrom !== null))) {
     return new Response(JSON.stringify(cliUnavailableError(requestedCliId)), {
       status: 404,
       headers: { "Content-Type": "application/json" },
