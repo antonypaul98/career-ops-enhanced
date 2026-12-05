@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { antigravityFailure } from "@/lib/antigravity-stream.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { cliSubstitutionNotice, cliUnavailableError, resolveCliOrFallback } from "@/lib/clis";
+import { cliSubstitutionNotice, cliUnavailableError, resolveCli, resolveCliOrFallback } from "@/lib/clis";
 import { localISODate } from "@/lib/followups";
 import { accumulateTokens, isFatalGenericStderr, killMsForKind, timeoutMessage } from "@/lib/run-cli-support.mjs";
 import { spawnHeadlessCli, spawnAntigravityWorker } from "@/lib/spawn-cli.mjs";
@@ -35,7 +35,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 800; // a real oferta evaluation / pdf-mode CV tailoring + render is heavy and multi-step
 
 export async function POST(req: Request) {
-  let body: { kind?: string; input?: string; cliId?: string };
+  let body: { kind?: string; input?: string; cliId?: string; strictAntigravity?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -45,7 +45,23 @@ export async function POST(req: Request) {
   if (!input || !requestedCliId) {
     return new Response(JSON.stringify({ error: "input and cliId required" }), { status: 400 });
   }
-  const resolved = resolveCliOrFallback(requestedCliId);
+  if (body.strictAntigravity === true &&
+      (kind !== "evaluate" ||
+       requestedCliId !== "antigravity" ||
+       process.env.CAREER_OPS_ENABLE_QUALIFICATION_REEVALUATION !== "1")) {
+    return Response.json(
+      { error: "Qualification re-evaluation is not enabled." },
+      { status: 403 }
+    );
+  }
+
+  const direct = body.strictAntigravity === true
+    ? resolveCli("antigravity")
+    : null;
+
+  const resolved = body.strictAntigravity === true
+    ? (direct ? { ...direct, substitutedFrom: null } : null)
+    : resolveCliOrFallback(requestedCliId);
   if (!resolved) {
     return new Response(JSON.stringify(cliUnavailableError(requestedCliId)), {
       status: 404,

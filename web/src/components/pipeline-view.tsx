@@ -37,9 +37,11 @@ type SortKey = (typeof SORT_KEYS)[number];
 export function PipelineView({
   applications,
   inbox,
+  qualificationScores = {},
 }: {
   applications: Application[];
   inbox: InboxJob[];
+  qualificationScores?: Record<string, number | null>;
 }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -224,7 +226,7 @@ export function PipelineView({
                       className="inline-flex cursor-pointer select-none items-center gap-1 uppercase tracking-wide hover:text-foreground"
                       onClick={() => setParams({ sort: k, dir: sort.key === k ? sort.dir * -1 : -1 })}
                     >
-                      {k}
+                      {k === "score" ? "Global score" : k}
                       <ChevronsUpDown aria-hidden="true" className="size-3" />
                     </button>
                   </th>
@@ -250,6 +252,15 @@ export function PipelineView({
                     </td>
                   <td className="px-4 py-3 text-muted">
                     <Link href={`/pipeline/${r.n}`}>{r.role}</Link>
+                    <div className="mt-1 text-xs">
+                      {qualificationScores[r.n] == null
+                        ? "Match not scored"
+                        : (
+                          <span className="font-semibold text-foreground">
+                            {qualificationScores[r.n]}% qualification match
+                          </span>
+                        )}
+                    </div>
                   </td>
                   <td className="px-4 py-3">
                     <Badge tone={scoreTone(r.score)}>{r.score || "—"}</Badge>

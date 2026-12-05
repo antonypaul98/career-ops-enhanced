@@ -7,7 +7,7 @@ import { readJobStream } from "@/lib/job-stream.mjs";
 import { createJobAbortRegistry } from "@/lib/job-abort-registry.mjs";
 
 export type JobStep = { kind: "tool" | "status"; label: string; ts: number };
-export type JobResult = { score: number | null; summary: string; tone: "good" | "warn" | "bad" | "muted" };
+export type JobResult = { reportNum?: string; score: number | null; summary: string; tone: "good" | "warn" | "bad" | "muted" };
 
 export type Job = {
   id: string;
@@ -26,7 +26,7 @@ export type Job = {
   endedAt?: number;
 };
 
-type StartOpts = { title: string; subtitle?: string; kind: string; input: string; page?: string; batchId?: string };
+type StartOpts = { strictAntigravity?: boolean; title: string; subtitle?: string; kind: string; input: string; page?: string; batchId?: string };
 
 type Ctx = {
   jobs: Job[];
@@ -129,7 +129,7 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
         // A stale saved id is replaced silently otherwise — name the switch in
         // the job log so a transient "not installed" can't rewrite the user's
         // choice without a record.
-        const cliId = await resolveCliId((stale, replacement) => {
+        const cliId = opts.strictAntigravity ? "antigravity" : await resolveCliId((stale, replacement) => {
           const label = replacement
             ? `Saved CLI '${stale}' is not installed — using '${replacement}'`
             : `Saved CLI '${stale}' is not installed`;
@@ -159,7 +159,7 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
             // done event. Its receipt is the only authoritative score: the
             // underlying report is intentionally withheld from the stream.
             ? (confirmedEvaluation
-                ? { score: confirmedEvaluation.score, summary: confirmedEvaluation.note.slice(0, 90),
+                ? { reportNum: confirmedEvaluation.reportNum, score: confirmedEvaluation.score, summary: confirmedEvaluation.note.slice(0, 90),
                     tone: scoreTone(`${confirmedEvaluation.score}`) }
                 : { score: null, summary: "", tone: "muted" as const })
             : parseVerdict(verdictLine || text);
@@ -193,7 +193,7 @@ export function JobsProvider({ children }: { children: React.ReactNode }) {
           const res = await fetch("/api/run", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ kind: opts.kind, input: opts.input, cliId }),
+            body: JSON.stringify({ kind: opts.kind, input: opts.input, cliId, strictAntigravity: opts.strictAntigravity }),
             signal: controller.signal,
           });
           if (!res.ok || !res.body) {

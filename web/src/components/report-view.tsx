@@ -1,3 +1,5 @@
+import { reportNumberFromFile } from "@/lib/report-files.mjs";
+import { QualificationMatch } from "@/components/qualification-match";
 import Link from "next/link";
 import { ArrowLeft, FileText, ExternalLink, ChevronDown } from "lucide-react";
 import type { Application } from "@/lib/career-ops";
@@ -58,6 +60,7 @@ export function ReportView({
   id,
   app,
   report,
+  file,
   canDelete = false,
   pdfReadyFromIndex = false,
   coverReady = false,
@@ -254,6 +257,7 @@ export function ReportView({
               </div>
             );
           })()}
+          <QualificationMatch report={report} reportId={id} reportNumber={reportNumberFromFile(file ?? "")} />
           <ScoreMethodology />
         </>
       ) : (
