@@ -35,7 +35,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 800; // a real oferta evaluation / pdf-mode CV tailoring + render is heavy and multi-step
 
 export async function POST(req: Request) {
-  let body: { kind?: string; input?: string; cliId?: string };
+  let body: { kind?: string; input?: string; cliId?: string; strictAntigravity?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -45,8 +45,21 @@ export async function POST(req: Request) {
   if (!input || !requestedCliId) {
     return new Response(JSON.stringify({ error: "input and cliId required" }), { status: 400 });
   }
+  if (body.strictAntigravity === true &&
+      (kind !== "evaluate" ||
+       requestedCliId !== "antigravity" ||
+       process.env.CAREER_OPS_ENABLE_QUALIFICATION_REEVALUATION !== "1")) {
+    return Response.json(
+      { error: "Qualification re-evaluation is not enabled." },
+      { status: 403 }
+    );
+  }
+
+  // The shared resolver already forbids substitutions to or from Antigravity.
+  // Keep a second explicit guard for qualification runs at the route boundary.
   const resolved = resolveCliOrFallback(requestedCliId);
-  if (!resolved) {
+  if (!resolved || (body.strictAntigravity === true &&
+      (resolved.spec.id !== "antigravity" || resolved.substitutedFrom !== null))) {
     return new Response(JSON.stringify(cliUnavailableError(requestedCliId)), {
       status: 404,
       headers: { "Content-Type": "application/json" },

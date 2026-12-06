@@ -210,7 +210,25 @@ export async function saveEvidenceEntry(root, options) {
   return withPipelineLock(path, () => {
     // Reload INSIDE the lock. Locking only the final write loses entries when
     // two processes preview against the same old snapshot before saving.
-    const { vault, entry } = addEvidenceEntry(loadEvidenceVault({ root }), options);
+    const current = loadEvidenceVault({ root });
+    const { vault, entry } = addEvidenceEntry(current, options);
+
+    if (options.preserveExisting === true) {
+      const existing = current.entries.find(
+        item => item.id === entry.id
+      );
+
+      if (existing) {
+        if (existing.status === 'source_verified' ||
+            existing.status === 'user_confirmed') {
+          return existing;
+        }
+
+        throw new Error(
+          'Existing evidence requires separate review.'
+        );
+      }
+    }
     mkdirSync(dirname(path), { recursive: true });
     const tmp = path + '.tmp';
     try {
