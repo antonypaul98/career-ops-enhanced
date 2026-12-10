@@ -78,3 +78,89 @@ test('stale JSON-LD cannot hide a closed posting or CAPTCHA from the backend', a
     await assert.rejects(fetchPostingSnapshot(url, t), /failed safely/);
   }
 });
+
+const workdayUrl = 'https://example.wd5.myworkdayjobs.com/en-US/FictionalCareers/job/Fictional-City/Platform-Engineer_R001234';
+const workdayApi = 'https://example.wd5.myworkdayjobs.com/wday/cxs/example/FictionalCareers/job/Fictional-City/Platform-Engineer_R001234';
+const workdayJob = { ...job, title: 'Platform Engineer', url: workdayUrl };
+const workdayDescription = '<p>Fictional platform team role. ' + 'Design and maintain reliable internal build systems. '.repeat(8) + '</p>';
+const workdayInfo = {
+  canApply: true, jobReqId: 'R001234', title: workdayJob.title,
+  externalUrl: workdayUrl.replace('/en-US/', '/'), jobDescription: workdayDescription,
+};
+const workdayHtml = (banner = '', value = workdayJob) =>
+  '<main>' + banner + '</main><script type="application/ld+json">' + JSON.stringify(value) + '</script>';
+
+function workdayTransport({ html = workdayHtml(), detail = JSON.stringify({ jobPostingInfo: workdayInfo }), detailType = 'application/json; charset=utf-8', detailStatus = 200 } = {}) {
+  const calls = [];
+  return { calls, request(target, requestOptions, callback) {
+    calls.push({ url: String(target), options: requestOptions });
+    const page = calls.length === 1;
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    req.end = () => queueMicrotask(() => {
+      const res = new PassThrough();
+      res.statusCode = page ? 200 : detailStatus;
+      res.headers = { 'content-type': page ? 'text/html' : detailType };
+      callback(res); res.end(page ? html : detail);
+    });
+    return req;
+  } };
+}
+
+test('blank Workday shell accepts only the matching same-origin public CXS detail', async () => {
+  const t = workdayTransport();
+  const snapshot = await fetchPostingSnapshot(workdayUrl, t);
+  assert.deepEqual(t.calls.map(call => call.url), [workdayUrl, workdayApi]);
+  assert.deepEqual(t.calls.map(call => call.options.headers.accept), ['text/html,application/ld+json', 'application/json']);
+  assert.equal(t.calls[1].options.lookup, publicLookup);
+  assert.equal(t.calls[1].options.agent, false);
+  assert.equal(snapshot.url, workdayUrl);
+  assert.match(snapshot.verification, /^workday_detail_verified; eligibility/);
+  assert.equal(JSON.parse(snapshot.text).description, workdayDescription);
+  assert.equal(JSON.parse(snapshot.text).employmentType, workdayJob.employmentType);
+  assert.notEqual(snapshot.sha256, parsePosting(workdayHtml(), workdayUrl).sha256);
+  assertPostingArchive('## Job Description (archived verbatim)\n' + snapshot.text + '\n', snapshot);
+});
+
+test('Workday CXS rejects missing acceptance, mismatched identity and incomplete description', async () => {
+  for (const changes of [
+    { canApply: false }, { canApply: undefined }, { jobReqId: 'R009999' },
+    { title: 'Unrelated role' }, { externalUrl: undefined },
+    { externalUrl: workdayUrl.replace('/FictionalCareers/', '/OtherCareers/') },
+    { externalUrl: workdayUrl.replace('example.wd5', 'other.wd5') },
+    { externalUrl: workdayUrl.replace('Fictional-City', 'Different-City') },
+    { jobDescription: '<p>' + ' '.repeat(230) + '</p>' },
+  ]) {
+    const t = workdayTransport({ detail: JSON.stringify({ jobPostingInfo: { ...workdayInfo, ...changes } }) });
+    await assert.rejects(fetchPostingSnapshot(workdayUrl, t), /failed safely/);
+    assert.equal(t.calls.length, 2);
+  }
+});
+
+test('Workday detail does not follow a redirect or accept an error, HTML or invalid JSON', async () => {
+  for (const settings of [{ detailStatus: 302 }, { detailStatus: 403 }, { detailStatus: 404 },
+    { detailType: 'text/html' }, { detail: '{malformed' }]) {
+    const t = workdayTransport(settings);
+    await assert.rejects(fetchPostingSnapshot(workdayUrl, t), /failed safely/);
+    assert.equal(t.calls.length, 2);
+  }
+});
+
+test('closed, challenge and expired Workday pages never trigger the detail fallback', async () => {
+  for (const html of [
+    workdayHtml('This position is closed and no longer accepting applications.'),
+    workdayHtml('Verify you are human'),
+    workdayHtml('Login to view this posting'),
+    workdayHtml('', { ...workdayJob, validThrough: '2020-01-01' }),
+  ]) {
+    const t = workdayTransport({ html });
+    await assert.rejects(fetchPostingSnapshot(workdayUrl, t), /failed safely/);
+    assert.equal(t.calls.length, 1);
+  }
+});
+
+test('a blank shell from a different provider never triggers Workday fallback', async () => {
+  const t = workdayTransport({ html: workdayHtml('', job) });
+  await assert.rejects(fetchPostingSnapshot(url, t), /failed safely/);
+  assert.equal(t.calls.length, 1);
+});
