@@ -35,9 +35,10 @@ export async function publicLookup(host, options, callback, lookup = dns.lookup)
   });
 }
 
-export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_000_000, request = https.request } = {}) {
+export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_000_000, request = https.request, jsonOnly = false } = {}) {
   const target = postingUrl(url);
   signal?.throwIfAborted();
+  const allowedType = jsonOnly ? /^application\/json(?:;|$)/i : /^(text\/html|application\/ld\+json)(?:;|$)/i;
   return new Promise((resolve, reject) => {
     let bytes = 0, done = false, response, timer;
     const chunks = [];
@@ -52,10 +53,10 @@ export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_
     const abort = () => finish(failure());
     const req = request(target, {
       method: 'GET', agent: false, lookup: publicLookup,
-      headers: { accept: 'text/html,application/ld+json', 'accept-encoding': 'identity' },
+      headers: { accept: jsonOnly ? 'application/json' : 'text/html,application/ld+json', 'accept-encoding': 'identity' },
     }, res => {
       response = res;
-      if (res.statusCode !== 200 || !/^(text\/html|application\/ld\+json)(?:;|$)/i.test(res.headers['content-type'] || '') ||
+      if (res.statusCode !== 200 || !allowedType.test(res.headers['content-type'] || '') ||
           !['', 'identity'].includes(res.headers['content-encoding'] || '')) return finish(failure());
       res.on('data', chunk => {
         bytes += chunk.length;
@@ -73,6 +74,9 @@ export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_
 }
 
 const text = value => typeof value === 'string' ? value.trim() : '';
+const visibleText = (html, decodeEntities) =>
+  decodeEntities(html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '));
+
 
 export function parsePosting(body, url, now = new Date()) {
   const source = postingUrl(url).href;
@@ -100,14 +104,56 @@ export function parsePosting(body, url, now = new Date()) {
     sha256: createHash('sha256').update(jd).digest('hex') });
 }
 
+// A known Workday SPA can return a complete JSON-LD posting inside an empty
+// HTML shell. Use its resolved same-origin per-job detail only to confirm it,
+// never to override an explicit closed, challenge, login or listing signal.
+async function confirmWorkdayShell(snapshot, options) {
+  const source = postingUrl(snapshot.url);
+  const { resolveAtsApi } = await postingCore('liveness-api.mjs');
+  const resolved = resolveAtsApi(source.href);
+  if (resolved?.ats !== 'workday' || postingUrl(resolved.apiUrl).origin !== source.origin) throw failure();
+  const requisition = resolved.parts.jobPath.match(/_([a-z0-9-]+)$/i)?.[1];
+  if (!requisition) throw failure();
+
+  let info;
+  try {
+    const payload = await retrievePosting(resolved.apiUrl, { ...options, jsonOnly: true });
+    info = JSON.parse(payload)?.jobPostingInfo;
+  } catch {
+    options?.signal?.throwIfAborted();
+    throw failure();
+  }
+  const description = text(info?.jobDescription);
+  if (info?.canApply !== true || text(info.jobReqId) !== requisition ||
+      text(info.title) !== snapshot.title || !text(info.externalUrl) ||
+      description.length < 200 || description.length > 100_000) throw failure();
+  const external = postingUrl(info.externalUrl);
+  const externalDetail = resolveAtsApi(external.href);
+  if (external.origin !== source.origin || externalDetail?.ats !== 'workday' ||
+      externalDetail.parts.site.toLowerCase() !== resolved.parts.site.toLowerCase() ||
+      externalDetail.parts.jobPath !== resolved.parts.jobPath) throw failure();
+
+  const { decodeEntities } = await postingCore('providers/_html-entities.mjs');
+  if (visibleText(description, decodeEntities).replace(/\s+/g, ' ').trim().length < 200) throw failure();
+  const jd = JSON.stringify({ ...JSON.parse(snapshot.text), description }, null, 2);
+  return Object.freeze({ ...snapshot, text: jd,
+    verification: 'workday_detail_verified; eligibility and role-specific sponsorship not confirmed',
+    sha256: createHash('sha256').update(jd).digest('hex') });
+}
+
 export async function fetchPostingSnapshot(url, options) {
   const body = await retrievePosting(url, options);
   const snapshot = parsePosting(body, url);
   if (!body.trim().startsWith('{') && !body.trim().startsWith('[')) {
     const { classifyLiveness } = await postingCore('liveness-core.mjs');
     const { decodeEntities } = await postingCore('providers/_html-entities.mjs');
-    const visible = decodeEntities(body.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '));
+    const visible = visibleText(body, decodeEntities);
     const live = classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText: visible });
+    if (live.code === 'insufficient_content' && !visible.trim()) {
+      const verified = await confirmWorkdayShell(snapshot, options);
+      options?.signal?.throwIfAborted();
+      return verified;
+    }
     if (live.result === 'expired' || ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure();
   }
   options?.signal?.throwIfAborted();
