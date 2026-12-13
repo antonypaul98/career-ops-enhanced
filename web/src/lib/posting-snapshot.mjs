@@ -140,7 +140,10 @@ async function confirmWorkdayShell(snapshot, options) {
   // pass the same closure/challenge checks as the public page before archiving.
   const { classifyLiveness } = await postingCore('liveness-core.mjs');
   const live = classifyLiveness({ status: 200, requestedUrl: source.href, finalUrl: source.href, bodyText: visible });
-  if (live.result === 'expired' || ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure();
+  // The detail-specific 200-character threshold above replaces the general
+  // HTML-page length heuristic; all actual negative content signals still block.
+  if ((live.result === 'expired' && live.code !== 'insufficient_content') ||
+      ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure();
   const jd = JSON.stringify({ ...JSON.parse(snapshot.text), description }, null, 2);
   return Object.freeze({ ...snapshot, text: jd,
     verification: 'workday_detail_verified; eligibility and role-specific sponsorship not confirmed',

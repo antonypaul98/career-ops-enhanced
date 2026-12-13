@@ -139,6 +139,17 @@ test('Workday CXS rejects missing acceptance, mismatched identity and incomplete
   }
 });
 
+test('verified Workday detail retains its 200-character substantive-content threshold', async () => {
+  const description = 'Maintain reliable platform systems. '.repeat(7);
+  assert.ok(description.trim().length >= 200 && description.trim().length < 300);
+  const t = workdayTransport({ detail: JSON.stringify({ jobPostingInfo: {
+    ...workdayInfo, jobDescription: '<p>' + description + '</p>',
+  } }) });
+  const snapshot = await fetchPostingSnapshot(workdayUrl, t);
+  assert.match(snapshot.verification, /^workday_detail_verified/);
+  assert.equal(JSON.parse(snapshot.text).description, '<p>' + description + '</p>');
+});
+
 test('Workday detail does not follow a redirect or accept an error, HTML or invalid JSON', async () => {
   for (const settings of [{ detailStatus: 302 }, { detailStatus: 403 }, { detailStatus: 404 },
     { detailStatus: 429 }, { detailStatus: 500 }, { detailEncoding: 'gzip' },
