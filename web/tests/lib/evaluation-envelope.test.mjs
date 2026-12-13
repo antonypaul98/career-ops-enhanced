@@ -101,6 +101,13 @@ test("completed OpenCode text parts preserve the private envelope boundary", () 
   assert.equal(filter.result().ok, true);
 });
 
+test("a Machine Summary without a final decision is rejected before persistence", () => {
+  const incomplete = splitEnvelope.replace("final_decision: REVIEW\n", "");
+  const result = parseEvaluationEnvelope(incomplete);
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "Machine Summary is missing required key final_decision.");
+});
+
 test("invalid Machine Summary diagnostics never include private YAML snippets", () => {
   const malformed = splitEnvelope.replace("risk_summary: none", "risk_summary: SYNTHETIC_PRIVATE_VALUE\nrisk_summary: duplicate");
   const result = parseEvaluationEnvelope(malformed);

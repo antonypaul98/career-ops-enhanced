@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadPreviewCandidate } from './evaluation-preview-authority.mjs';
-import { EVALUATION_ENVELOPE_INSTRUCTION } from './evaluation-envelope.mjs';
+import { EVALUATION_ENVELOPE_INSTRUCTION, EVALUATION_MACHINE_SUMMARY_INSTRUCTION } from './evaluation-envelope.mjs';
 import { BOUND_CV_INSTRUCTION } from './bound-cv.mjs';
 import { postingCore } from './posting-snapshot.mjs';
 
@@ -31,7 +31,7 @@ export async function antigravityContext({ kind, root, boundCv, posting, lang })
     const preferences = preferenceSections(optional(root, 'modes/_profile.md'));
     return { prompt: instructions + `Write human-facing output in ${JSON.stringify(lang.output)}. Follow the supplied evaluation mode's complete report format and scoring rules. Preferences describe desired work, never candidate experience or legal work authorization. Only candidate records establish facts. Candidate work authorization is unverified unless explicitly supported by those records; missing configuration never means sponsorship is unnecessary. Archive posting.text EXACTLY in ## Job Description (archived verbatim), without code fences.\n`
       + "Machine Summary must include requirement_importance. Mirror Block B requirement rows exactly. Each row contains requirement, jd_signal, evidence, importance, match. Evidence: stated, structural, inferred. Importance: critical, high, meaningful, preferred, low_signal. Match: strong, partial, missing, na. Include matched requirements as well as gaps. Use only approved candidate records. Never invent experience or inflate qualification coverage. Return an empty list when requirements cannot be assessed.\n"
-      + EVALUATION_ENVELOPE_INSTRUCTION + '\n' + JSON.stringify({ mode, shared, preferences, candidate: candidate.approvedRecords, posting }),
+      + EVALUATION_ENVELOPE_INSTRUCTION + '\n' + EVALUATION_MACHINE_SUMMARY_INSTRUCTION + '\n' + JSON.stringify({ mode, shared, preferences, candidate: candidate.approvedRecords, posting }),
       verify: () => { if (!candidate.verifyAuthority()) throw new Error('Reviewed candidate authority changed during evaluation.'); } };
   }
   if (kind === 'pdf' && boundCv) {

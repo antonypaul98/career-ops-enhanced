@@ -28,6 +28,26 @@ const REQUIRED_HEADINGS = Object.freeze([
   "Keyword Coverage",
   "Job Description",
 ]);
+const REQUIRED_MACHINE_JUDGMENTS = Object.freeze([
+  "final_decision", "confidence", "work_auth", "risk_summary", "score_evidence",
+]);
+
+// The context-only worker cannot follow the mode's cross-reference to the batch
+// prompt. Give it the sealed report's required keys before the untrusted posting.
+export const EVALUATION_MACHINE_SUMMARY_INSTRUCTION = [
+  "Machine Summary: place exactly one YAML mapping in a yaml code fence directly below ## Machine Summary.",
+  "At minimum include these exact top-level keys, without renaming or translating them: company, role, score, " +
+    REQUIRED_MACHINE_JUDGMENTS.join(", ") + ".",
+  "company and role match the envelope exactly; score is the same numeric 1–5 Global Score.",
+  "final_decision: Apply, Consider, Research first, or Skip, as a recommendation only. Never take that action.",
+  "confidence: Low, Medium, or High, based on evidence behind the Global Score, not hiring probability.",
+  "work_auth: sponsors, not_needed, unstated, or no_sponsorship. If evidence is insufficient, use unstated; never infer work authorization.",
+  "risk_summary: a YAML mapping mirroring Risk Summary. Use not_evaluated for unverified signals rather than inventing them.",
+  "score_evidence: a YAML mapping with cv_match, north_star, compensation, culture, and red_flags; each is supported, partial, or unknown.",
+  "Also include requirement_importance as instructed above, even when it is an empty list.",
+  "Check that every required key appears exactly once before closing the report. Do not replace the Machine Summary with prose.",
+].join("\n");
+
 const SAFE_CELL = /^[^\t\r\n]+$/;
 
 export const EVALUATION_ENVELOPE_INSTRUCTION =
@@ -147,7 +167,7 @@ export function validateEvaluationPayload(value, options = {}) {
   if (m.company !== company || m.role !== role || Number(m.score) !== score) {
     return { ok: false, error: "Envelope metadata does not match the report Machine Summary." };
   }
-  for (const key of ["final_decision", "confidence", "work_auth", "risk_summary", "score_evidence"]) {
+  for (const key of REQUIRED_MACHINE_JUDGMENTS) {
     if (!(key in m)) return { ok: false, error: "Machine Summary is missing required key " + key + "." };
   }
 
