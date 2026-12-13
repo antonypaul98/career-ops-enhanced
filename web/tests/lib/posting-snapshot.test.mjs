@@ -90,18 +90,20 @@ const workdayInfo = {
 const workdayHtml = (banner = '', value = workdayJob) =>
   '<main>' + banner + '</main><script type="application/ld+json">' + JSON.stringify(value) + '</script>';
 
-function workdayTransport({ html = workdayHtml(), detail = JSON.stringify({ jobPostingInfo: workdayInfo }), detailType = 'application/json; charset=utf-8', detailStatus = 200 } = {}) {
+function workdayTransport({ html = workdayHtml(), detail = JSON.stringify({ jobPostingInfo: workdayInfo }), detailType = 'application/json; charset=utf-8', detailStatus = 200, detailEncoding = '', holdDetail = false, onDetail } = {}) {
   const calls = [];
   return { calls, request(target, requestOptions, callback) {
     calls.push({ url: String(target), options: requestOptions });
     const page = calls.length === 1;
     const req = new EventEmitter();
-    req.destroy = () => {};
+    req.destroy = () => { calls.at(-1).destroyed = true; };
     req.end = () => queueMicrotask(() => {
       const res = new PassThrough();
       res.statusCode = page ? 200 : detailStatus;
-      res.headers = { 'content-type': page ? 'text/html' : detailType };
-      callback(res); res.end(page ? html : detail);
+      res.headers = { 'content-type': page ? 'text/html' : detailType, 'content-encoding': page ? '' : detailEncoding };
+      callback(res);
+      if (!page) onDetail?.();
+      if (page || !holdDetail) res.end(page ? html : detail);
     });
     return req;
   } };
@@ -139,8 +141,41 @@ test('Workday CXS rejects missing acceptance, mismatched identity and incomplete
 
 test('Workday detail does not follow a redirect or accept an error, HTML or invalid JSON', async () => {
   for (const settings of [{ detailStatus: 302 }, { detailStatus: 403 }, { detailStatus: 404 },
+    { detailStatus: 429 }, { detailStatus: 500 }, { detailEncoding: 'gzip' },
     { detailType: 'text/html' }, { detail: '{malformed' }]) {
     const t = workdayTransport(settings);
+    await assert.rejects(fetchPostingSnapshot(workdayUrl, t), /failed safely/);
+    assert.equal(t.calls.length, 2);
+  }
+});
+
+test('Workday detail preserves cancellation, timeout and response-size limits without retries', async () => {
+  const controller = new AbortController();
+  const cancelled = workdayTransport({ holdDetail: true, onDetail: () => controller.abort() });
+  await assert.rejects(fetchPostingSnapshot(workdayUrl, { ...cancelled, signal: controller.signal }));
+  assert.equal(cancelled.calls.length, 2);
+  assert.equal(cancelled.calls[1].destroyed, true);
+
+  const stalled = workdayTransport({ holdDetail: true });
+  await assert.rejects(fetchPostingSnapshot(workdayUrl, { ...stalled, timeoutMs: 10 }), /failed safely/);
+  assert.equal(stalled.calls.length, 2);
+  assert.equal(stalled.calls[1].destroyed, true);
+
+  const oversized = workdayTransport({ detail: 'x'.repeat(workdayHtml().length + 101) });
+  await assert.rejects(fetchPostingSnapshot(workdayUrl, { ...oversized, maxBytes: workdayHtml().length + 100 }), /failed safely/);
+  assert.equal(oversized.calls.length, 2);
+  assert.equal(oversized.calls[1].destroyed, true);
+});
+
+test('Workday acceptance cannot override closure, challenge or listing content in its detail', async () => {
+  for (const banner of [
+    'This position is closed and no longer accepting applications.',
+    'Verify you are human',
+    '99 jobs found',
+  ]) {
+    const t = workdayTransport({ detail: JSON.stringify({ jobPostingInfo: {
+      ...workdayInfo, jobDescription: '<p>' + banner + '</p>' + workdayDescription,
+    } }) });
     await assert.rejects(fetchPostingSnapshot(workdayUrl, t), /failed safely/);
     assert.equal(t.calls.length, 2);
   }

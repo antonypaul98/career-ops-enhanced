@@ -134,7 +134,13 @@ async function confirmWorkdayShell(snapshot, options) {
       externalDetail.parts.jobPath !== resolved.parts.jobPath) throw failure();
 
   const { decodeEntities } = await postingCore('providers/_html-entities.mjs');
-  if (visibleText(description, decodeEntities).replace(/\s+/g, ' ').trim().length < 200) throw failure();
+  const visible = visibleText(description, decodeEntities);
+  if (visible.replace(/\s+/g, ' ').trim().length < 200) throw failure();
+  // canApply can disagree with the returned content. The replacement JD must
+  // pass the same closure/challenge checks as the public page before archiving.
+  const { classifyLiveness } = await postingCore('liveness-core.mjs');
+  const live = classifyLiveness({ status: 200, requestedUrl: source.href, finalUrl: source.href, bodyText: visible });
+  if (live.result === 'expired' || ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure();
   const jd = JSON.stringify({ ...JSON.parse(snapshot.text), description }, null, 2);
   return Object.freeze({ ...snapshot, text: jd,
     verification: 'workday_detail_verified; eligibility and role-specific sponsorship not confirmed',
