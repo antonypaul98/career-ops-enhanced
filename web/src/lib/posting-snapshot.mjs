@@ -35,9 +35,10 @@ export async function publicLookup(host, options, callback, lookup = dns.lookup)
   });
 }
 
-export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_000_000, request = https.request } = {}) {
+export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_000_000, request = https.request, jsonOnly = false } = {}) {
   const target = postingUrl(url);
   signal?.throwIfAborted();
+  const allowedType = jsonOnly ? /^application\/json(?:;|$)/i : /^(text\/html|application\/ld\+json)(?:;|$)/i;
   return new Promise((resolve, reject) => {
     let bytes = 0, done = false, response, timer;
     const chunks = [];
@@ -52,10 +53,10 @@ export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_
     const abort = () => finish(failure());
     const req = request(target, {
       method: 'GET', agent: false, lookup: publicLookup,
-      headers: { accept: 'text/html,application/ld+json', 'accept-encoding': 'identity' },
+      headers: { accept: jsonOnly ? 'application/json' : 'text/html,application/ld+json', 'accept-encoding': 'identity' },
     }, res => {
       response = res;
-      if (res.statusCode !== 200 || !/^(text\/html|application\/ld\+json)(?:;|$)/i.test(res.headers['content-type'] || '') ||
+      if (res.statusCode !== 200 || !allowedType.test(res.headers['content-type'] || '') ||
           !['', 'identity'].includes(res.headers['content-encoding'] || '')) return finish(failure());
       res.on('data', chunk => {
         bytes += chunk.length;
@@ -100,7 +101,43 @@ export function parsePosting(body, url, now = new Date()) {
     sha256: createHash('sha256').update(jd).digest('hex') });
 }
 
+// Ashby can put its complete JD only in JSON-LD while rendering a thin JS shell.
+// Confirm the exact listed posting and its application URL using the existing
+// fixed-host ATS resolver; never infer liveness from structured content alone.
+async function confirmAshbyShell(snapshot, options, classifyLiveness, decodeEntities) {
+  const source = postingUrl(snapshot.url);
+  const { resolveAtsApi } = await postingCore('liveness-api.mjs');
+  const resolved = resolveAtsApi(source.href);
+  const match = source.pathname.match(/^\/([a-z0-9_-]+)\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i);
+  if (source.hostname !== 'jobs.ashbyhq.com' || source.search || !match || resolved?.ats !== 'ashby' ||
+      resolved.apiUrl !== `https://api.ashbyhq.com/posting-api/job-board/${match[1]}`) throw failure();
+  const job = JSON.parse(snapshot.text);
+  if (job.identifier?.value !== match[2]) throw failure();
+  let board;
+  try { board = JSON.parse(await retrievePosting(resolved.apiUrl, { ...options, jsonOnly: true })); }
+  catch { options.signal?.throwIfAborted(); throw failure(); }
+  const postings = Array.isArray(board?.jobs) ? board.jobs.filter(p => p?.id === match[2]) : [];
+  if (postings.length !== 1) throw failure();
+  const posting = postings[0];
+  // isListed is not sufficient: require the provider's job-specific apply URL
+  // and byte-identical JD, in addition to identity, title and publication date.
+  if (posting.isListed !== true || posting.title !== snapshot.title ||
+      posting.jobUrl !== source.href || posting.applyUrl !== `${source.href}/application` ||
+      text(posting.descriptionHtml) !== job.description ||
+      !text(posting.publishedAt) || !Number.isFinite(Date.parse(posting.publishedAt)) ||
+      Date.parse(posting.publishedAt) > Date.now()) throw failure();
+  const visible = decodeEntities(job.description.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '));
+  const live = classifyLiveness({ status: 200, requestedUrl: source.href, finalUrl: source.href, bodyText: visible });
+  if (visible.replace(/\s+/g, ' ').trim().length < 200 ||
+      (live.result === 'expired' && live.code !== 'insufficient_content') ||
+      ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure();
+  options.signal?.throwIfAborted();
+  return Object.freeze({ ...snapshot,
+    verification: 'ashby_listed_application_url_verified; eligibility and role-specific sponsorship not confirmed' });
+}
+
 export async function fetchPostingSnapshot(url, options) {
+  const started = Date.now();
   const body = await retrievePosting(url, options);
   const snapshot = parsePosting(body, url);
   if (!body.trim().startsWith('{') && !body.trim().startsWith('[')) {
@@ -108,6 +145,13 @@ export async function fetchPostingSnapshot(url, options) {
     const { decodeEntities } = await postingCore('providers/_html-entities.mjs');
     const visible = decodeEntities(body.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '));
     const live = classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText: visible });
+    if (live.code === 'insufficient_content' && postingUrl(url).hostname === 'jobs.ashbyhq.com') {
+      // Both responses share the original deadline and byte budget. No retries.
+      const timeoutMs = (options?.timeoutMs ?? 15_000) - (Date.now() - started);
+      const maxBytes = (options?.maxBytes ?? 1_000_000) - Buffer.byteLength(body);
+      if (timeoutMs <= 0 || maxBytes <= 0) throw failure();
+      return confirmAshbyShell(snapshot, { ...options, timeoutMs, maxBytes }, classifyLiveness, decodeEntities);
+    }
     if (live.result === 'expired' || ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure();
   }
   options?.signal?.throwIfAborted();
