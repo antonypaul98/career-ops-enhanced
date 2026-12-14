@@ -96,3 +96,184 @@ test('stale JSON-LD cannot hide a closed posting or CAPTCHA from the backend', a
     await assert.rejects(fetchPostingSnapshot(url, t), /failed safely/);
   }
 });
+
+const workdayUrl = 'https://example.wd5.myworkdayjobs.com/en-US/FictionalCareers/job/Fictional-City/Platform-Engineer_R001234';
+const workdayApi = 'https://example.wd5.myworkdayjobs.com/wday/cxs/example/FictionalCareers/job/Fictional-City/Platform-Engineer_R001234';
+const workdayJob = { ...job, title: 'Platform Engineer', url: workdayUrl };
+const workdayDescription = '<p>Fictional platform team role. ' + 'Design and maintain reliable internal build systems. '.repeat(8) + '</p>';
+const workdayInfo = {
+  canApply: true, jobReqId: 'R001234', title: workdayJob.title,
+  externalUrl: workdayUrl.replace('/en-US/', '/'), jobDescription: workdayDescription,
+};
+const workdayHtml = (banner = '', value = workdayJob) =>
+  '<main>' + banner + '</main><script type="application/ld+json">' + JSON.stringify(value) + '</script>';
+
+function workdayTransport({ html = workdayHtml(), detail = JSON.stringify({ jobPostingInfo: workdayInfo }), detailType = 'application/json; charset=utf-8', detailStatus = 200, detailEncoding = '', holdDetail = false, onDetail } = {}) {
+  const calls = [];
+  return { calls, request(target, requestOptions, callback) {
+    calls.push({ url: String(target), options: requestOptions });
+    const page = calls.length === 1;
+    const req = new EventEmitter();
+    req.destroy = () => { calls.at(-1).destroyed = true; };
+    req.end = () => queueMicrotask(() => {
+      const res = new PassThrough();
+      res.statusCode = page ? 200 : detailStatus;
+      res.headers = { 'content-type': page ? 'text/html' : detailType, 'content-encoding': page ? '' : detailEncoding };
+      callback(res);
+      if (!page) onDetail?.();
+      if (page || !holdDetail) res.end(page ? html : detail);
+    });
+    return req;
+  } };
+}
+
+test('blank Workday shell accepts only the matching same-origin public CXS detail', async () => {
+  const t = workdayTransport();
+  const snapshot = await fetchPostingSnapshot(workdayUrl, t);
+  assert.deepEqual(t.calls.map(call => call.url), [workdayUrl, workdayApi]);
+  assert.deepEqual(t.calls.map(call => call.options.headers.accept), ['text/html,application/ld+json', 'application/json']);
+  assert.equal(t.calls[1].options.lookup, publicLookup);
+  assert.equal(t.calls[1].options.agent, false);
+  assert.equal(snapshot.url, workdayUrl);
+  assert.match(snapshot.verification, /^workday_detail_verified; eligibility/);
+  assert.equal(JSON.parse(snapshot.text).description, workdayDescription);
+  assert.equal(JSON.parse(snapshot.text).employmentType, workdayJob.employmentType);
+  assert.notEqual(snapshot.sha256, parsePosting(workdayHtml(), workdayUrl).sha256);
+  assertPostingArchive('## Job Description (archived verbatim)\n' + snapshot.text + '\n', snapshot);
+});
+
+test('Workday CXS rejects missing acceptance, mismatched identity and incomplete description', async () => {
+  for (const changes of [
+    { canApply: false }, { canApply: undefined }, { jobReqId: 'R009999' },
+    { title: 'Unrelated role' }, { externalUrl: undefined },
+    { externalUrl: workdayUrl.replace('/FictionalCareers/', '/OtherCareers/') },
+    { externalUrl: workdayUrl.replace('example.wd5', 'other.wd5') },
+    { externalUrl: workdayUrl.replace('Fictional-City', 'Different-City') },
+    { jobDescription: '<p>' + ' '.repeat(230) + '</p>' },
+  ]) {
+    const t = workdayTransport({ detail: JSON.stringify({ jobPostingInfo: { ...workdayInfo, ...changes } }) });
+    await assert.rejects(fetchPostingSnapshot(workdayUrl, t), /failed safely/);
+    assert.equal(t.calls.length, 2);
+  }
+});
+
+test('verified Workday detail retains its 200-character substantive-content threshold', async () => {
+  const description = 'Maintain reliable platform systems. '.repeat(7);
+  assert.ok(description.trim().length >= 200 && description.trim().length < 300);
+  const t = workdayTransport({ detail: JSON.stringify({ jobPostingInfo: {
+    ...workdayInfo, jobDescription: '<p>' + description + '</p>',
+  } }) });
+  const snapshot = await fetchPostingSnapshot(workdayUrl, t);
+  assert.match(snapshot.verification, /^workday_detail_verified/);
+  assert.equal(JSON.parse(snapshot.text).description, '<p>' + description + '</p>');
+});
+
+test('Workday detail does not follow a redirect or accept an error, HTML or invalid JSON', async () => {
+  for (const settings of [{ detailStatus: 302 }, { detailStatus: 403 }, { detailStatus: 404 },
+    { detailStatus: 429 }, { detailStatus: 500 }, { detailEncoding: 'gzip' },
+    { detailType: 'text/html' }, { detail: '{malformed' }]) {
+    const t = workdayTransport(settings);
+    await assert.rejects(fetchPostingSnapshot(workdayUrl, t), /failed safely/);
+    assert.equal(t.calls.length, 2);
+  }
+});
+
+test('Workday detail preserves cancellation, timeout and response-size limits without retries', async () => {
+  const controller = new AbortController();
+  const cancelled = workdayTransport({ holdDetail: true, onDetail: () => controller.abort() });
+  await assert.rejects(fetchPostingSnapshot(workdayUrl, { ...cancelled, signal: controller.signal }));
+  assert.equal(cancelled.calls.length, 2);
+  assert.equal(cancelled.calls[1].destroyed, true);
+
+  const stalled = workdayTransport({ holdDetail: true });
+  await assert.rejects(fetchPostingSnapshot(workdayUrl, { ...stalled, timeoutMs: 10 }), /failed safely/);
+  assert.equal(stalled.calls.length, 2);
+  assert.equal(stalled.calls[1].destroyed, true);
+
+  const oversized = workdayTransport({ detail: 'x'.repeat(workdayHtml().length + 101) });
+  await assert.rejects(fetchPostingSnapshot(workdayUrl, { ...oversized, maxBytes: workdayHtml().length + 100 }), /failed safely/);
+  assert.equal(oversized.calls.length, 2);
+  assert.equal(oversized.calls[1].destroyed, true);
+});
+
+test('Workday acceptance cannot override closure, challenge or listing content in its detail', async () => {
+  for (const banner of [
+    'This position is closed and no longer accepting applications.',
+    'Verify you are human',
+    '99 jobs found',
+  ]) {
+    const t = workdayTransport({ detail: JSON.stringify({ jobPostingInfo: {
+      ...workdayInfo, jobDescription: '<p>' + banner + '</p>' + workdayDescription,
+    } }) });
+    await assert.rejects(fetchPostingSnapshot(workdayUrl, t), /failed safely/);
+    assert.equal(t.calls.length, 2);
+  }
+});
+
+test('closed, challenge and expired Workday pages never trigger the detail fallback', async () => {
+  for (const html of [
+    workdayHtml('This position is closed and no longer accepting applications.'),
+    workdayHtml('Verify you are human'),
+    workdayHtml('Login to view this posting'),
+    workdayHtml('', { ...workdayJob, validThrough: '2020-01-01' }),
+  ]) {
+    const t = workdayTransport({ html });
+    await assert.rejects(fetchPostingSnapshot(workdayUrl, t), /failed safely/);
+    assert.equal(t.calls.length, 1);
+  }
+});
+
+test('a blank shell from a different provider never triggers Workday fallback', async () => {
+  const t = workdayTransport({ html: workdayHtml('', job) });
+  await assert.rejects(fetchPostingSnapshot(url, t), /failed safely/);
+  assert.equal(t.calls.length, 1);
+});
+
+test('Workday page and detail share the same cumulative byte budget', async () => {
+  const html = workdayHtml();
+  const detail = JSON.stringify({ jobPostingInfo: workdayInfo });
+  const maxBytes = Math.max(Buffer.byteLength(html), Buffer.byteLength(detail));
+  const t = workdayTransport({ html, detail });
+  await assert.rejects(fetchPostingSnapshot(workdayUrl, { ...t, maxBytes }), /failed safely/);
+  assert.equal(t.calls.length, 2);
+  assert.equal(t.calls[1].destroyed, true);
+});
+
+test('a Workday shell holding only a title and JavaScript notice is still confirmed by its detail', async () => {
+  const html = '<head><title>Platform Engineer</title></head><noscript>You need to enable JavaScript to run this app.</noscript>' + workdayHtml();
+  const t = workdayTransport({ html });
+  assert.match((await fetchPostingSnapshot(workdayUrl, t)).verification, /^workday_detail_verified/);
+  const partial = workdayTransport({ html: workdayHtml('Something unexpected happened') });
+  await assert.rejects(fetchPostingSnapshot(workdayUrl, partial), /failed safely/);
+  assert.equal(partial.calls.length, 1);
+});
+
+test('a reposted Workday requisition suffix matches only its own requisition', async () => {
+  const repostUrl = workdayUrl + '-1';
+  const settings = jobReqId => ({
+    html: workdayHtml('', { ...workdayJob, url: repostUrl }),
+    detail: JSON.stringify({ jobPostingInfo: { ...workdayInfo, jobReqId, externalUrl: workdayInfo.externalUrl + '-1' } }),
+  });
+  assert.match((await fetchPostingSnapshot(repostUrl, workdayTransport(settings('R001234')))).verification, /^workday_detail_verified/);
+  for (const other of ['R00123', 'R001235', '']) {
+    await assert.rejects(fetchPostingSnapshot(repostUrl, workdayTransport(settings(other))), /workday_detail: identity_mismatch/);
+  }
+  // The suffix never excuses a detail that belongs to the other public path.
+  const wrongPath = settings('R001234');
+  wrongPath.detail = JSON.stringify({ jobPostingInfo: workdayInfo });
+  await assert.rejects(fetchPostingSnapshot(repostUrl, workdayTransport(wrongPath)), /workday_detail: identity_mismatch/);
+});
+
+test('Workday failures report a sanitized stage and code without the URL or response body', async () => {
+  for (const [settings, code] of [
+    [{ detailStatus: 429 }, 'rate_limited'], [{ detailStatus: 404 }, 'http_status'],
+    [{ detailType: 'text/html' }, 'invalid_response'],
+    [{ detail: JSON.stringify({ jobPostingInfo: { ...workdayInfo, canApply: false } }) }, 'evidence_mismatch'],
+  ]) {
+    await assert.rejects(fetchPostingSnapshot(workdayUrl, workdayTransport(settings)), error => {
+      assert.match(error.message, new RegExp('workday_detail: ' + code));
+      assert.doesNotMatch(error.message, /myworkdayjobs|R001234|Fictional/);
+      return true;
+    });
+  }
+});
