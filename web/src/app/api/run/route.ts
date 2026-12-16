@@ -421,7 +421,7 @@ export async function POST(req: Request) {
       // holding the 15-25 KB body out of the run log, which is the agent's
       // narration — see cv-envelope.mjs.
       const cvFilter = kind === "pdf" ? createBoundCvFilter() : null;
-      const evaluationFilter = kind === "evaluate" ? createEvaluationEnvelopeFilter({ expectedUrl: input }) : null;
+      const evaluationFilter = kind === "evaluate" ? createEvaluationEnvelopeFilter({ expectedUrl: input, posting }) : null;
       // While the agent emits the 15-25 KB <<cv-html>> envelope, cvFilter swallows
       // every byte, so the response stream goes completely silent for as long as
       // the model takes to write the CV — a minute or more. Nothing downstream can

@@ -5,6 +5,7 @@
  * envelope; the backend validates it and owns report/tracker persistence.
  */
 import * as yaml from "js-yaml";
+import { attachVerifiedPostingArchive } from "./posting-snapshot.mjs";
 
 export const EVALUATION_OPEN_MARK = "<<evaluation-json>>";
 export const EVALUATION_CLOSE_MARK = "<</evaluation-json>>";
@@ -66,6 +67,11 @@ export const EVALUATION_ENVELOPE_INSTRUCTION =
   "explain the pause instead. The trusted backend reserves the report number, writes the report and tracker addition, " +
   "and runs merge-tracker.mjs only after this envelope passes validation.";
 
+export const BACKEND_ARCHIVE_ENVELOPE_INSTRUCTION = EVALUATION_ENVELOPE_INSTRUCTION.replace(
+  "Keywords sections, and archived JD.",
+  "Keywords sections. Do not include a Job Description section or copy posting.text. The backend appends the verified archive after your report.",
+);
+
 /** @param {string} s */
 function oneLine(s) {
   return typeof s === "string" && SAFE_CELL.test(s) && s.trim() === s;
@@ -103,7 +109,7 @@ function escapeRegExp(value) {
 
 /**
  * @param {unknown} value
- * @param {{expectedUrl?: string}} [options]
+ * @param {{expectedUrl?: string, posting?: import('./posting-snapshot.mjs').PostingSnapshot}} [options]
  */
 export function validateEvaluationPayload(value, options = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -115,7 +121,8 @@ export function validateEvaluationPayload(value, options = {}) {
     return { ok: false, error: "Evaluation envelope keys must be exactly " + expectedKeys.join(", ") + "." };
   }
 
-  const { company, role, note, postingUrl, reportMarkdown, score } = value;
+  const { company, role, note, postingUrl, score } = value;
+  let { reportMarkdown } = value;
   if (!oneLine(company) || company.length > 160) return { ok: false, error: "Company must be one safe line (1-160 characters)." };
   if (!oneLine(role) || role.length > 200) return { ok: false, error: "Role must be one safe line (1-200 characters)." };
   if (!oneLine(note) || note.length > 240) return { ok: false, error: "Note must be one safe line (1-240 characters)." };
@@ -128,6 +135,11 @@ export function validateEvaluationPayload(value, options = {}) {
   }
   if (typeof reportMarkdown !== "string" || !reportMarkdown.trim() || reportMarkdown.length > 1_000_000) {
     return { ok: false, error: "Report Markdown is empty or exceeds the 1 MB safety limit." };
+  }
+  if (options.posting) {
+    try { reportMarkdown = attachVerifiedPostingArchive(reportMarkdown, options.posting, postingUrl); }
+    catch { return { ok: false, error: "Report could not be bound to one backend-verified posting. Nothing was saved." }; }
+    if (reportMarkdown.length > 1_000_000) return { ok: false, error: "Report with verified archive exceeds the 1 MB safety limit." };
   }
   if (!/^# Evaluation:/m.test(reportMarkdown)) return { ok: false, error: "Report is missing the canonical Evaluation header." };
   // Inspect only the canonical report header, not URL citations in the JD.
@@ -176,7 +188,7 @@ export function validateEvaluationPayload(value, options = {}) {
 
 /**
  * @param {string} text
- * @param {{expectedUrl?: string}} [options]
+ * @param {{expectedUrl?: string, posting?: import('./posting-snapshot.mjs').PostingSnapshot}} [options]
  */
 export function parseEvaluationEnvelope(text, options = {}) {
   if (typeof text !== "string") return { ok: false, error: "No agent output to read an evaluation envelope from." };

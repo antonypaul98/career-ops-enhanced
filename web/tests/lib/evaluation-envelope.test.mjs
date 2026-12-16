@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEvaluationEnvelopeFilter, parseEvaluationEnvelope } from "../../src/lib/evaluation-envelope.mjs";
+import { parsePosting } from "../../src/lib/posting-snapshot.mjs";
 import { parseOpenCodeEvent } from "../../src/lib/run-cli-support.mjs";
 
 const report = "# Evaluation: Acme — Engineer\n\n**URL:** https://example.com/jobs/1\n\n## Machine Summary\n\n```yaml\ncompany: Acme\nrole: Engineer\nscore: 4\nfinal_decision: REVIEW\nconfidence: high\nwork_auth: confirmed\nrisk_summary: none\nscore_evidence: strong match\n```\n\n## A — Fit\nGood.\n## B — Requirements\nMet.\n## C — Evidence\nVerified.\n## D — Gaps\nNone.\n## E — Eligibility\nConfirmed.\n## F — Recommendation\nReview.\n## G — Posting Legitimacy\nVerified.\n## H — Draft Application Answers\nDraft only.\n## Risk Summary\nNone.\n## Score Evidence\nStrong match.\n## Keywords extracted\nNode.js\n## Keyword Coverage\nCovered.\n## Job Description\nSynthetic fixture description.\n";
@@ -11,6 +12,23 @@ test("accepts one complete sealed evaluation", () => {
   const result = parseEvaluationEnvelope(envelope, { expectedUrl: payload.postingUrl });
   assert.equal(result.ok, true);
   assert.equal(result.company, "Acme");
+});
+
+test("bound evaluation returns only the trusted archive and checks final report size", () => {
+  const posting = parsePosting(JSON.stringify({
+    "@type": "JobPosting", title: payload.role, url: payload.postingUrl,
+    hiringOrganization: { name: payload.company }, description: "Verified work. ".repeat(20).trim(),
+  }), payload.postingUrl);
+  const options = { expectedUrl: payload.postingUrl, posting };
+  const bound = parseEvaluationEnvelope(envelope, options);
+  assert.equal(bound.ok, true, bound.error);
+  assert.ok(bound.reportMarkdown.endsWith("## Job Description (archived verbatim)\n" + posting.text + "\n"));
+  assert.doesNotMatch(bound.reportMarkdown, /Synthetic fixture description/);
+
+  const analysis = report.split("\n## Job Description\n")[0];
+  const nearLimit = analysis + "\n" + "x".repeat(1_000_000 - analysis.length - 1);
+  const oversized = "<<evaluation-json>>\n" + JSON.stringify({ ...payload, reportMarkdown: nearLimit }) + "\n<</evaluation-json>>";
+  assert.match(parseEvaluationEnvelope(oversized, options).error, /verified archive exceeds/);
 });
 
 test("changed URL and incomplete reports fail closed", () => {
