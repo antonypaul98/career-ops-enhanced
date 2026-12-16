@@ -73,6 +73,8 @@ export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_
   });
 }
 
+/** @typedef {{url: string, title: string, company: string, text: string, verification: string, sha256: string}} PostingSnapshot */
+
 const text = value => typeof value === 'string' ? value.trim() : '';
 
 export function parsePosting(body, url, now = new Date()) {
@@ -162,4 +164,29 @@ export function assertPostingArchive(report, posting) {
   const sections = [...report.matchAll(/^## Job Description \(archived verbatim\)[ \t]*\r?\n([\s\S]*?)(?=^## |$(?![\s\S]))/gm)];
   if (sections.length !== 1 || sections[0][1].trim() !== posting.text)
     throw new Error('The report changed or omitted the backend-verified posting. Nothing was saved.');
+}
+
+const ARCHIVE_HEADING = '## Job Description (archived verbatim)';
+
+// The model assesses the posting; it is not an archival source. Preserve an
+// optional legacy terminal section only as a boundary, not as archive data.
+export function attachVerifiedPostingArchive(report, posting, sealedUrl) {
+  if (typeof posting?.text !== 'string' || !posting.text ||
+      postingUrl(sealedUrl).href !== posting.url ||
+      createHash('sha256').update(posting.text).digest('hex') !== posting.sha256) {
+    throw new Error('Backend-verified posting does not match the sealed report.');
+  }
+  const headings = [...report.matchAll(/^ {0,3}#{1,6}[ \t]+Job Description\b[^\r\n]*/gmi)];
+  let body = report;
+  if (headings.length) {
+    const heading = headings[0];
+    if (headings.length !== 1 || ![ARCHIVE_HEADING, '## Job Description'].includes(heading[0].trimEnd()) ||
+        /^ {0,3}#{1,6}(?:[ \t]|\r?$)/m.test(report.slice(heading.index + heading[0].length))) {
+      throw new Error('Report has an ambiguous Job Description section.');
+    }
+    body = report.slice(0, heading.index);
+  }
+  const result = body.trimEnd() + '\n\n' + ARCHIVE_HEADING + '\n' + posting.text + '\n';
+  assertPostingArchive(result, posting);
+  return result;
 }

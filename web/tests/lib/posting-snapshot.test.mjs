@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { parsePosting, postingUrl, publicLookup, retrievePosting, assertPostingArchive, fetchPostingSnapshot } from '../../src/lib/posting-snapshot.mjs';
+import { parsePosting, postingUrl, publicLookup, retrievePosting, assertPostingArchive, attachVerifiedPostingArchive, fetchPostingSnapshot } from '../../src/lib/posting-snapshot.mjs';
 import { job, postingUrl as url } from '../helpers/posting-network-fixture.mjs';
 
 test('only public HTTPS URLs without credentials or alternate ports are accepted', () => {
@@ -33,6 +33,24 @@ test('thin, expired, mismatched, ambiguous and invalid postings cannot start eva
     { ...job, validThrough: 'unknown' }, { ...job, url: 'https://example.com/other' }, [job, job]])
     assert.throws(() => parsePosting(JSON.stringify(value), url));
   assert.throws(() => parsePosting('<html>Login or CAPTCHA</html>', url));
+});
+
+test('backend attaches the exact JSON snapshot, ignoring an optional final model copy', () => {
+  const snapshot = parsePosting(JSON.stringify({ ...job, description: job.description + '\n## Job Description\nquoted heading' }), url);
+  const analysis = '## Score Evidence\nPartial.';
+  const heading = '## Job Description (archived verbatim)';
+  const expected = analysis + '\n\n' + heading + '\n' + snapshot.text + '\n';
+  for (const report of [analysis, analysis + '\n' + heading + '\nParaphrased.',
+    analysis + '\n## Job Description\nDifferent wording.']) {
+    assert.equal(attachVerifiedPostingArchive(report, snapshot, url), expected);
+  }
+  assert.throws(() => attachVerifiedPostingArchive(analysis, snapshot, url + '-different'));
+  assert.throws(() => attachVerifiedPostingArchive(analysis, { ...snapshot, text: snapshot.text + ' changed' }, url));
+  for (const tail of [heading + '\n\n## Job Description\nDuplicate',
+    heading + '\n\n### Score Evidence\nConflicting analysis',
+    '### Job Description (archived verbatim)\nNoncanonical heading']) {
+    assert.throws(() => attachVerifiedPostingArchive(analysis + '\n' + tail, snapshot, url));
+  }
 });
 
 function transport({ status = 200, chunks = ['body'], hold = false, contentType = 'text/html' } = {}) {

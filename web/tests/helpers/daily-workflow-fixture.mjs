@@ -36,7 +36,7 @@ export const report = [
   '## Risk Summary', 'Experience and work-authorization checks pending.',
   '## Score Evidence', 'Not a full match.',
   '## Keywords extracted', 'Python; SQL; data pipelines.',
-  '## Keyword Coverage', 'Partial.',
+  '## Keyword Coverage', 'Partial.', '',
   '## Job Description (archived verbatim)',
   postingText, '',
 ].join('\n');
@@ -106,7 +106,10 @@ if (behavior === 'hold') {
 } else {
   let envelope = fs.readFileSync('evaluation.txt', 'utf8');
   if (behavior === 'invalid') envelope = envelope.replace('## G — Posting Legitimacy', '## Missing section');
-  if (behavior === 'changed-posting') envelope = envelope.replace('build Python data pipelines', 'invented employer requirement');
+  if (behavior === 'rewritten-archive') envelope = envelope.replace('build Python data pipelines', 'model-rewritten sentence');
+  if (behavior === 'omitted-archive') envelope = envelope.replace(/\n## Job Description \(archived verbatim\)\n[\s\S]*?(?=\n<<\/evaluation-report>>)/, '');
+  if (behavior === 'changed-posting') envelope = envelope.replaceAll('/jobs/synthetic-engineer', '/jobs/different-engineer');
+  if (behavior === 'ambiguous-archive') envelope = envelope.replace('<<\/evaluation-report>>', '## Job Description\nanother archive\n<<\/evaluation-report>>');
   if (behavior === 'stale') fs.appendFileSync('cv.md', '\nSynthetic source changed during evaluation.\n');
   // Fragment the sealed report across structured stream events, as real CLIs do.
   for (let i = 0; i < envelope.length; i += 31) emit(envelope.slice(i, i + 31));

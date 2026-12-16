@@ -186,7 +186,7 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
       assert.equal(launches().length, 0); noEvaluation();
     });
   }
-  for (const behavior of ['invalid', 'provider-error', 'exit-failure', 'stale', ...(cliId === 'antigravity' ? ['changed-posting', 'denied-success', 'tool-success', 'no-init', 'no-result', 'duplicate-result', 'wrong-mode', 'quota-hold', 'auth-hold', 'permission-hold', 'timeout-hold'] : [])]) {
+  for (const behavior of ['invalid', 'provider-error', 'exit-failure', 'stale', ...(cliId === 'antigravity' ? ['changed-posting', 'ambiguous-archive', 'denied-success', 'tool-success', 'no-init', 'no-result', 'duplicate-result', 'wrong-mode', 'quota-hold', 'auth-hold', 'permission-hold', 'timeout-hold'] : [])]) {
     await t.test(behavior + ' evaluation leaves no canonical work', async () => {
       const cv = fs.readFileSync(local('cv.md'));
       setBehavior(behavior);
@@ -231,7 +231,7 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
   let applicationNum;
   let trackerAfterEvaluation;
   await t.test('validated evaluation uses real reservation and canonical merge, then returns its score', async () => {
-    setBehavior('valid');
+    setBehavior(cliId === 'antigravity' ? 'rewritten-archive' : 'valid');
     const { events, raw } = await run();
     assert.ok(!events.some(event => event.type === 'error'), raw + '\n' + logs);
     const done = events.find(event => event.type === 'done');
@@ -265,6 +265,7 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
 
     // The dashboard starts a PDF by tracker row id. Re-evaluation keeps that
     // row but links a new report, so the two ids must remain distinct below.
+    if (cliId === 'antigravity') setBehavior('omitted-archive');
     const reevaluated = await run();
     assert.ok(!reevaluated.events.some(event => event.type === 'error'), reevaluated.raw + '\n' + logs);
     const updated = reevaluated.events.find(event => event.type === 'done')?.evaluation;
@@ -276,6 +277,7 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
     assert.equal(currentReports.length, 2, 'Both completed evaluations survive without reservation sentinels');
     reportFile = currentReports.find(file => path.basename(file).startsWith(reportNum + '-'));
     assert.ok(reportFile);
+    assert.equal(fs.readFileSync(reportFile, 'utf8'), report);
     const current = (await pipeline()).applications;
     assert.equal(current.length, 1, 'Re-evaluation updates the existing posting, never duplicates it');
     assert.equal(current[0].n, applicationNum);
