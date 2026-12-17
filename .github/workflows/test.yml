@@ -25,13 +25,18 @@ concurrency:
 
 jobs:
   test:
+    name: test (${{ matrix.os }})
     strategy:
       # One OS failing must not cancel the evidence from the others —
       # a platform-specific failure is exactly what this matrix exists to isolate.
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          # Pin the Apple Silicon image without renaming the existing check.
+          - os: macos-latest
+            image: macos-15
+    runs-on: ${{ matrix.image || matrix.os }}
     steps:
       # The repo is committed with LF; Windows runners default to autocrlf,
       # which would rewrite every text file on checkout and make regexes that
