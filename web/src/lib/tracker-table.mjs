@@ -15,6 +15,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { postingLinkHref } from "./posting-link.mjs";
 
 /**
  * Canonical tracker-parse field name → web Application field. The web type
@@ -124,7 +125,8 @@ export function detectColumnMap(lines, aliases) {
     /** @type {Record<string, number>} */
     const m = {};
     cells.forEach((c, i) => {
-      const k = WEB_FIELD[aliases[c.toLowerCase()]];
+      const field = aliases[c.toLowerCase()];
+      const k = field === "url" ? "postingUrl" : WEB_FIELD[field];
       if (k) m[k] = i; // unconditional: last occurrence wins, same as detectColumns
     });
     if (["n", "company", "role", "score", "status"].every((k) => m[k] != null)) return m;
@@ -190,7 +192,14 @@ export function parseApplications(md, rootDir, systemRootDir) {
       // while the emitter dropped it, and Apply Link / Follow-up be resolved
       // by the shared alias table and thrown away the same way. A field the
       // map has no index for reads "", exactly as before.
-      rows.push(emptyRow((k) => at(k)));
+      const row = emptyRow((k) => at(k));
+      // Evaluation persistence already writes the server-bound posting URL to
+      // the core tracker URL column, not the optional hand-edited Apply Link.
+      // Reuse it without changing old tracker rows or scraping report prose.
+      if (!postingLinkHref(row.applyLink)) {
+        row.applyLink = postingLinkHref(cells[map.postingUrl] ?? "");
+      }
+      rows.push(row);
     } else {
       // Legacy fixed order; tolerate the 8-cell variant where Notes is absent.
       if (!/^\d+$/.test(cells[0])) continue; // header / separator / malformed
