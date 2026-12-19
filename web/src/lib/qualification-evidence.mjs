@@ -20,9 +20,9 @@ function isNonEvidence(experience) {
   const clauses = text.split(/[.!?;]+|\s+(?:but|however|although|though)\s+/)
     .map(clause => clause.replace(/^[,\s]+|[,\s]+$/g, ''))
     .filter(Boolean);
-  const deniesExperience = /^(?:(?:i|we)\s+)?(?:(?:have|had)\s+)?(?:absolutely\s+)?(?:(?:no|(?:do not|don't|did not|didn't) have(?: any)?)\s+(?:(?:direct|relevant|prior|professional|hands[- ]on|practical|actual|real|paid|work)\s+)*experience|(?:never|(?:have|has|had|did)\s+not|(?:haven|hasn|hadn|didn)'t)\s+(?:\w+ly\s+)?(?:worked|work|use[ds]?|handled?|built|build|done|do|practi[cs]ed?|implemented?|used))\b/;
+  const deniesExperience = /^(?:(?:i|we)\s+)?(?:(?:have|had)\s+)?(?:absolutely\s+)?(?:(?:no|zero|(?:do not|don't|did not|didn't) have(?: any)?)\s+(?:(?:direct|relevant|prior|professional|hands[- ]on|practical|actual|real|paid|work)\s+)*experience|(?:never|(?:have|has|had|did)\s+not|(?:haven|hasn|hadn|didn)'t)\s+(?:\w+ly\s+)?(?:worked|work|use[ds]?|handled?|built|build|done|do|practi[cs]ed?|implemented?|used))\b/;
   if (clauses.some(clause => deniesExperience.test(clause))) return true;
-  const privacy = /\b(?:nda|non[- ]disclosure|confidential(?:ity)?|cannot (?:share|disclose|discuss)|can't (?:share|disclose|discuss)|not allowed to (?:share|disclose|discuss)|(?:private|proprietary|sensitive) (?:details|information))\b/;
+  const privacy = /\b(?:nda|non[- ]disclosure|confidential(?:ity)?|(?:cannot|can't) provide (?:any )?(?:details|information)|cannot (?:share|disclose|discuss)|can't (?:share|disclose|discuss)|not allowed to (?:share|disclose|discuss)|(?:private|proprietary|sensitive) (?:details|information))\b/;
   if (!privacy.test(text)) return false;
 
   // Do not take action verbs out of the confidentiality clause itself:

@@ -114,3 +114,17 @@ test('keeps actual non-confidential work even when an NDA is mentioned', () => {
     'I configured scheduled Airflow pipelines. Project details are under an NDA.',
   ]) assert.equal(check({ experience }).ok, true, experience);
 });
+
+test('rejects explicit zero experience before preparing a confirmed record', () => {
+  assert.equal(check({ experience: 'I have zero professional experience with Airflow.' }).ok, false);
+});
+
+test('rejects refusal to provide details without separate work evidence', () => {
+  assert.equal(check({ experience: 'I cannot provide details.' }).ok, false);
+});
+
+test('accepts separate concrete work after a refusal to provide details', () => {
+  assert.equal(check({
+    experience: 'I cannot provide details, but I maintained weekly Airflow pipelines.',
+  }).ok, true);
+});
