@@ -13,6 +13,7 @@ import { applicationKey, applySavedStatus } from "@/lib/pipeline-status.mjs";
 import { InboxTriage } from "@/components/inbox/inbox-triage";
 import { cn } from "@/lib/cn";
 import { companyPresentation, companySearchText } from "@/lib/company-presentation.mjs";
+import { postingLinkHref } from "@/lib/posting-link.mjs";
 import { sortRows } from "@/lib/core/pipeline-sort.mjs";
 
 // INBOX (the triage queue) is the default tab; the rest filter the tracker.
@@ -237,6 +238,7 @@ export function PipelineView({
               {filtered.map((r) => {
                 const company = companyPresentation(r);
                 const key = applicationKey(r);
+                const postingHref = postingLinkHref(r.applyLink);
                 return (
                   <tr key={key} data-application-key={key} className="group transition-colors hover:bg-surface/40">
                     <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">
@@ -252,6 +254,13 @@ export function PipelineView({
                     </td>
                   <td className="px-4 py-3 text-muted">
                     <Link href={`/pipeline/${r.n}`}>{r.role}</Link>
+                    {postingHref && (
+                      <a href={postingHref} target="_blank" rel="noopener noreferrer"
+                        aria-label={`View posting for ${r.role} at ${company.label}`}
+                        className="ml-2 whitespace-nowrap text-xs text-brand hover:underline">
+                        View posting
+                      </a>
+                    )}
                     <div className="mt-1 text-xs">
                       {qualificationScores[r.n] == null
                         ? "Match not scored"

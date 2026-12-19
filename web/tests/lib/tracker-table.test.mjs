@@ -100,3 +100,23 @@ test('headerless tracker keeps data whose cells contain localized header words',
     applyLink: '', followUp: '',
   }]);
 });
+
+test('the stored posting URL fills Apply Link for an evaluated tracker row', () => {
+  const url = 'https://jobs.ashbyhq.com/example/0d43bfa8-79ff-4a87-aace-de09dcad6c7b';
+  const md = `| # | Date | Company | Role | Status | Score | PDF | Report | Notes | URL |
+|---|---|---|---|---|---|---|---|---|---|
+| 2 | 2026-12-17 | Example | Engineer | Evaluated | 2.8/5 | ❌ | [002](reports/002-example.md) | Fixture | ${url} |
+| 1 | 2026-12-16 | Example | Analyst | Evaluated | 3.1/5 | ❌ | [001](reports/001-example.md) | Fixture | |\n`;
+  const rows = parseApplications(md, root);
+  assert.deepEqual(rows.map(({ n, applyLink }) => [n, applyLink]), [['2', url], ['1', '']]);
+});
+
+test('preserves a valid explicit link and ignores an unsafe fallback', () => {
+  const md = `| # | Date | Company | Role | Status | Score | PDF | Report | Notes | Apply Link | URL |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2026-12-16 | Example | Engineer | Evaluated | 3/5 | ❌ | — | Fixture | [Opening](https://jobs.example.com/1) | https://jobs.example.com/2 |
+| 2 | 2026-12-16 | Example | Analyst | Evaluated | 3/5 | ❌ | — | Fixture | — | javascript:alert(1) |
+| 3 | 2026-12-16 | Example | Support | Evaluated | 3/5 | ❌ | — | Fixture | http://jobs.example.com/3 | https://jobs.example.com/3 |`;
+  assert.deepEqual(parseApplications(md, root).map(row => row.applyLink),
+    ['[Opening](https://jobs.example.com/1)', '', 'https://jobs.example.com/3']);
+});

@@ -134,7 +134,7 @@ export type Application = {
   status: string;
   pdf: string;
   report: string;
-  /** Tracker's `Apply Link` column — usually a markdown link to the original ad; "" when the column is absent. */
+  /** Tracker's HTTPS Apply Link, or the saved posting URL when no usable Apply Link exists. */
   applyLink: string;
   /** Tracker's `Follow-up` column — a date or "—"; "" when the column is absent. */
   followUp: string;
