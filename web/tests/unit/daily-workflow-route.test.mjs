@@ -24,6 +24,7 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
   skip: process.env.DAILY_ROUTE_ACCEPTANCE !== '1', timeout: 150_000,
 }, async t => {
   const f = dailyWorkflowFixture(cliId);
+  f.env.CAREER_OPS_ENABLE_QUALIFICATION_WRITES = '1';
   let server;
   let logs = '';
   const local = name => path.join(f.root, name);
@@ -266,10 +267,44 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
     // The dashboard starts a PDF by tracker row id. Re-evaluation keeps that
     // row but links a new report, so the two ids must remain distinct below.
     if (cliId === 'antigravity') setBehavior('omitted-archive');
+    const post = (route, json) => fetch(base + route, {
+      method: 'POST', headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify(json),
+    });
+    const digest = sha256(report);
+    const evidence = {
+      reportId: String(applicationNum), requirement: 'Python pipelines',
+      level: 'professional', context: 'Fictional Local LLC', duration: '6 months',
+      experience: 'Maintained scheduled Python data pipelines.',
+      reportDigest: digest,
+    };
+    const vault = local('data/career-evidence.yml');
+    const untouchedVault = fs.readFileSync(vault);
+    const rejected = await post('/api/qualification-evidence', { ...evidence, confirm: false });
+    assert.equal(rejected.status, 400, await rejected.clone().text());
+    const ndaOnly = await post('/api/qualification-evidence', {
+      ...evidence, confirm: true, experience: 'I cannot disclose details because this is confidential.',
+    });
+    assert.equal(ndaOnly.status, 400, await ndaOnly.clone().text());
+    assert.deepEqual(fs.readFileSync(vault), untouchedVault);
+    const accepted = await post('/api/qualification-evidence', { ...evidence, confirm: true });
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    assert.deepEqual(await accepted.json(), {
+      ok: true, message: 'Confirmed experience saved.',
+      requiresReevaluation: true, scoreChanged: false,
+    });
+    assert.match(fs.readFileSync(local('data/career-evidence.yml'), 'utf8'), /Maintained scheduled Python data pipelines/);
+    assert.equal(fs.readFileSync(reportFile, 'utf8'), report);
+    const revisedReport = report.replace('match: missing', 'match: partial');
+    const sealed = fs.readFileSync(local('evaluation.txt'), 'utf8');
+    assert.ok(sealed.includes('match: missing'));
+    fs.writeFileSync(local('evaluation.txt'), sealed.replace('match: missing', 'match: partial'));
     const reevaluated = await run();
     assert.ok(!reevaluated.events.some(event => event.type === 'error'), reevaluated.raw + '\n' + logs);
     const updated = reevaluated.events.find(event => event.type === 'done')?.evaluation;
     assert.ok(updated, reevaluated.raw + '\n' + logs);
+    if (cliId === 'antigravity') assert.equal(launches().at(-1).includesNewConfirmedExperience, true,
+      'Newly confirmed evidence must reach the isolated evaluator prompt');
     assert.equal(updated.reportNum, '002');
     reportNum = updated.reportNum;
     assert.deepEqual(updated, { score: metadata.score, note: metadata.note, reportNum });
@@ -277,7 +312,12 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
     assert.equal(currentReports.length, 2, 'Both completed evaluations survive without reservation sentinels');
     reportFile = currentReports.find(file => path.basename(file).startsWith(reportNum + '-'));
     assert.ok(reportFile);
-    assert.equal(fs.readFileSync(reportFile, 'utf8'), report);
+    assert.equal(fs.readFileSync(reportFile, 'utf8'), revisedReport);
+    const compared = await post('/api/qualification-comparison', {
+      reportId: String(applicationNum), beforeNum: '001', afterNum: '002', digest,
+    });
+    assert.equal(compared.status, 200, await compared.clone().text());
+    assert.deepEqual(await compared.json(), { ok: true, comparable: true, before: 0, after: 50, improvement: 50 });
     const current = (await pipeline()).applications;
     assert.equal(current.length, 1, 'Re-evaluation updates the existing posting, never duplicates it');
     assert.equal(current[0].n, applicationNum);
@@ -307,7 +347,8 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
     assert.equal(applications[0].score, '2.5/5');
     assert.equal(applications[0].status, 'Evaluated');
     assert.match(applications[0].report, new RegExp(reportNum));
-    assert.equal(fs.readFileSync(reportFile, 'utf8'), report);
+    assert.equal(fs.readFileSync(reportFile, 'utf8'), report.replace('match: missing', 'match: partial'));
+    assert.match(fs.readFileSync(local('data/career-evidence.yml'), 'utf8'), /Maintained scheduled Python data pipelines/);
     assert.equal(fs.readFileSync(local('data/applications.md'), 'utf8'), trackerAfterEvaluation);
   });
 

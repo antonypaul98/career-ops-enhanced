@@ -23,6 +23,7 @@ export const report = [
   '## Machine Summary', '', fence + 'yaml',
   'company: Example Co', 'role: Synthetic Engineer', 'score: 2.5',
   'final_decision: HOLD', 'confidence: medium', 'work_auth: not verified',
+  'requirement_importance:', '  - requirement: Python pipelines', '    importance: high', '    match: missing',
   'risk_summary: experience and work authorization unresolved',
   'score_evidence: synthetic Python pipeline experience, incomplete eligibility', fence, '',
   '## A — Fit', 'Partial.',
@@ -60,11 +61,13 @@ if (agy && process.argv.includes('--help')) {
   console.log(['--settings','--input-format','--output-format','--disable-slash-commands','--print-timeout','--model'].map(x => '  ' + x + '  Supported').join('\n'));
   process.exit(0);
 }
+let includesNewConfirmedExperience = false;
 if (agy) {
   if (process.argv.includes('-p') || process.argv[2] !== '--input-format' || process.argv[3] !== 'stream-json') process.exit(97);
   let input = ''; for await (const chunk of process.stdin) input += chunk;
   const messages = input.trim().split('\n');
   if (messages.length !== 1 || JSON.parse(messages[0]).event !== 'user' || !JSON.parse(messages[0]).message.content.includes('context-only')) process.exit(96);
+  includesNewConfirmedExperience = JSON.parse(messages[0]).message.content.includes('Maintained scheduled Python data pipelines.');
   const settings = JSON.parse(process.argv[process.argv.indexOf('--settings') + 1]);
   if (settings.useG1Credits !== false || settings.toolPermission !== 'request-review'
     || settings.permissions.allow.length || !settings.permissions.deny.includes('read_url(*)')
@@ -80,7 +83,7 @@ if (agy) {
   process.chdir(fixtureRoot);
 }
 const behavior = fs.readFileSync('behavior', 'utf8').trim();
-fs.appendFileSync('launches.jsonl', JSON.stringify({pid: process.pid, behavior}) + '\n');
+fs.appendFileSync('launches.jsonl', JSON.stringify({pid: process.pid, behavior, includesNewConfirmedExperience}) + '\n');
 let fullResponse = '';
 const emit = text => {
   fullResponse += text;
