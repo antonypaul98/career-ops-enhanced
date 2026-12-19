@@ -11,6 +11,26 @@ function clean(value, max) {
   return value.trim().replace(/\s+/g, ' ') || null;
 }
 
+// An acknowledgement is not an experience claim. When confidentiality is
+// mentioned, require a separate description of the work, not a promise to
+// supply details later. Confirmation remains mandatory; this is not a fact checker.
+function isNonEvidence(experience) {
+  const text = experience.normalize('NFKC').replace(/[‘’]/g, "'").toLowerCase()
+    .replace(/\b(i|we)'ve\b/g, '$1 have');
+  const clauses = text.split(/[.!?;]+|\s+(?:but|however|although|though)\s+/)
+    .map(clause => clause.replace(/^[,\s]+|[,\s]+$/g, ''))
+    .filter(Boolean);
+  const deniesExperience = /^(?:(?:i|we)\s+)?(?:(?:have|had)\s+)?(?:absolutely\s+)?(?:(?:no|zero|(?:do not|don't|did not|didn't) have(?: any)?)\s+(?:(?:direct|relevant|prior|professional|hands[- ]on|practical|actual|real|paid|work)\s+)*experience|(?:never|(?:have|has|had|did)\s+not|(?:haven|hasn|hadn|didn)'t)\s+(?:\w+ly\s+)?(?:worked|work|use[ds]?|handled?|built|build|done|do|practi[cs]ed?|implemented?|used))\b/;
+  if (clauses.some(clause => deniesExperience.test(clause))) return true;
+  const privacy = /\b(?:nda|non[- ]disclosure|confidential(?:ity)?|(?:cannot|can't) provide (?:any )?(?:details|information)|cannot (?:share|disclose|discuss)|can't (?:share|disclose|discuss)|not allowed to (?:share|disclose|discuss)|(?:private|proprietary|sensitive) (?:details|information))\b/;
+  if (!privacy.test(text)) return false;
+
+  // Do not take action verbs out of the confidentiality clause itself:
+  // "I worked under an NDA" still does not say what the person did.
+  const specificWork = /^(?:(?:i|we)\s+(?:(?:have|had)\s+)?)?(?:built|created|developed|implemented|designed|wrote|tested|automated|maintained|operated|monitored|configured|deployed|managed|fixed|resolved|led|reviewed|documented|supported|analyzed|analysed|used|ran|migrated|troubleshot|integrated|trained)\s+\S+\s+\S+/;
+  return !clauses.some(clause => !privacy.test(clause) && specificWork.test(clause));
+}
+
 export function prepareQualificationEvidence(body, report, id) {
   const reject = error => ({ ok: false, error });
 
@@ -57,7 +77,7 @@ export function prepareQualificationEvidence(body, report, id) {
     'cannot share', 'cant share',
     'private', 'secret', 'na', 'unknown',
     'not sure', 'none', 'test'
-  ].includes(normalized)) {
+  ].includes(normalized) || isNonEvidence(experience)) {
     return reject(
       'Describe your actual responsibilities without confidential details.'
     );
