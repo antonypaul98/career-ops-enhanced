@@ -56,7 +56,7 @@ if (agy && process.argv.includes('--version')) {
   if (behavior === 'preflight-stale') fs.appendFileSync(path.join(fixtureRoot, 'cv.md'), '\nchanged during preflight');
 }
 if (process.argv.includes('--version')) { console.log(agy ? '1.5.23' : 'synthetic-daily-fixture'); process.exit(0); }
-if (agy && process.argv[2] === 'models') { console.log('gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)'); process.exit(0); }
+if (agy && process.argv[2] === 'models') { console.log('gemini-4-hydrogen-high\tGemini Hydrogen (High)'); process.exit(0); }
 if (agy && process.argv.includes('--help')) {
   console.log(['--settings','--input-format','--output-format','--disable-slash-commands','--print-timeout','--model'].map(x => '  ' + x + '  Supported').join('\n'));
   process.exit(0);
@@ -89,7 +89,7 @@ const emit = text => {
   fullResponse += text;
   console.log(JSON.stringify(agy ? {event:'step_update', step_update:{step_type:'agent_response',text_delta:text}} : {type:'stream_event',event:{type:'content_block_delta',delta:{text}}}));
 };
-if (agy && behavior !== 'no-init') console.log(JSON.stringify({event:'init',init:{model:'Gemini 4 Hydrogen (High)',permission_mode:behavior === 'wrong-mode' ? 'auto' : 'request-review'}}));
+if (agy && behavior !== 'no-init') console.log(JSON.stringify({event:'init',init:{model:'Gemini Hydrogen (High)',permission_mode:behavior === 'wrong-mode' ? 'auto' : 'request-review'}}));
 if (agy && behavior === 'tool-success') console.log(JSON.stringify({event:'step_update',step_update:{step_type:'tool',step_index:2,state:'DONE',tool_name:'search_web',tool_info:{parameters:{query:'PRIVATE synthetic probe'}}}}));
 if (!agy) console.log(JSON.stringify({type:'system',subtype:'init'}));
 if (agy && ['quota-hold', 'auth-hold', 'permission-hold', 'timeout-hold'].includes(behavior)) {

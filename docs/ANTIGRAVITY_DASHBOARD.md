@@ -1,7 +1,7 @@
 # Antigravity dashboard acceptance and upgrade boundary
 
 The dashboard adapter supports exactly native Antigravity CLI **1.5.23 and 1.5.24** and the catalog
-entry **Gemini 4 Hydrogen (High)**. It checks version, declared flags and the
+entry **`gemini-4-hydrogen-high`** (currently displayed as Gemini Hydrogen (High)). It checks version, declared flags and the
 native model catalog before starting a prompt. These metadata checks do not
 invoke inference. Unknown versions or an unavailable model fail closed.
 
@@ -159,3 +159,11 @@ earlier no-blocking-findings review conclusion until the new guard is verified.
 Human review, exact-head CI and explicitly authorized native acceptance remain
 deployment gates. The daily installation,
 candidate files and automations are unchanged.
+
+
+Model selection and metadata preflight bind to the exact stable catalog ID, not
+its mutable display name. The stream still checks request-review mode and only
+accepts the stable ID or the two reviewed Hydrogen (High) init labels; unknown
+labels fail closed. Official reference: https://antigravity.google/docs/cli/headless/.
+This metadata check establishes compatibility, not remaining quota or successful
+inference. Credit overages remain disabled and no fallback provider is selected.

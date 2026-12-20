@@ -18,7 +18,7 @@ const html = (value = job, banner = 'Enable JavaScript to view this posting.') =
 // this two-response transport; every unexpected third request fails the test.
 function transport({ page = html(), pageStatus = 200, board = { jobs: [posting] },
   status = 200, type = 'application/json', encoding = '', hold = false,
-  pageDelay = 0, onBoard } = {}) {
+  pageDelay = 0, holdPage = false, onBoard } = {}) {
   const calls = [];
   return { calls, request(target, options, callback) {
     assert.ok(calls.length < 2);
@@ -30,7 +30,7 @@ function transport({ page = html(), pageStatus = 200, board = { jobs: [posting] 
     req.end = () => {
       const respond = () => {
         if (!first) onBoard?.();
-        if (call.destroyed || (!first && hold)) return;
+        if (call.destroyed || (first && holdPage) || (!first && hold)) return;
         const res = new PassThrough();
         res.statusCode = first ? pageStatus : status;
         res.headers = { 'content-type': first ? 'text/html' : type,
@@ -167,4 +167,64 @@ test('ordinary substantive pages retain their existing one-request behavior', as
   const result = await fetchPostingSnapshot(url, t);
   assert.equal(result.verification, parsePosting(html(), url).verification);
   assert.equal(t.calls.length, 1);
+});
+
+// Diagnostics use the same backend entry point as the dashboard. No real network.
+for (const [label, settings, stage, code, calls] of [
+  ['page timeout', { holdPage: true, timeoutMs: 10 }, 'page', 'timeout', 1],
+  ['board timeout', { hold: true, timeoutMs: 50 }, 'ashby_board', 'timeout', 2],
+  ['page 429', { pageStatus: 429 }, 'page', 'rate_limited', 1],
+  ['board 429', { status: 429 }, 'ashby_board', 'rate_limited', 2],
+  ['wrong requisition', { board: { jobs: [{ ...posting, id: 'other' }] } }, 'ashby_board', 'identity_mismatch', 2],
+  ['changed JD', { board: { jobs: [{ ...posting, descriptionHtml: 'untrusted private text' }] } }, 'ashby_board', 'evidence_mismatch', 2],
+]) test(`safe diagnostics distinguish ${label} without retry`, async () => {
+  const t = transport(settings);
+  await assert.rejects(fetchPostingSnapshot(url, { ...t, timeoutMs: settings.timeoutMs }), error => {
+    assert.equal(error.stage, stage);
+    assert.equal(error.code, code);
+    assert.match(error.message, /no model was started/);
+    assert.doesNotMatch(error.message, /https:|fictional|11111111|untrusted private text/);
+    return true;
+  });
+  assert.equal(t.calls.length, calls);
+  assert.equal(t.calls.at(-1).destroyed, code === 'timeout' || code === 'rate_limited');
+});
+
+test('native errors and cancellation reasons cannot leak into diagnostics', async () => {
+  const privateText = 'https://secret.example/private?token=PRIVATE';
+  const t = transport();
+  const request = () => {
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    req.end = () => queueMicrotask(() => req.emit('error', new Error(privateText)));
+    return req;
+  };
+  await assert.rejects(fetchPostingSnapshot(url, { request }), error => {
+    assert.equal(error.code, 'network_error');
+    assert.equal(error.stage, 'page');
+    assert.ok(!error.message.includes(privateText));
+    return true;
+  });
+  const controller = new AbortController();
+  controller.abort(new Error(privateText));
+  await assert.rejects(fetchPostingSnapshot(url, { ...t, signal: controller.signal }), error => {
+    assert.equal(error.code, 'cancelled');
+    assert.ok(!error.message.includes(privateText));
+    return true;
+  });
+  assert.equal(t.calls.length, 0);
+});
+
+
+test('board cancellation is distinct from a timeout and hides the abort reason', async () => {
+  const controller = new AbortController();
+  const t = transport({ onBoard: () => controller.abort(new Error('PRIVATE_ABORT_REASON')) });
+  await assert.rejects(fetchPostingSnapshot(url, { ...t, signal: controller.signal }), error => {
+    assert.equal(error.stage, 'ashby_board');
+    assert.equal(error.code, 'cancelled');
+    assert.doesNotMatch(error.message, /PRIVATE_ABORT_REASON/);
+    return true;
+  });
+  assert.equal(t.calls.length, 2);
+  assert.equal(t.calls[1].destroyed, true);
 });

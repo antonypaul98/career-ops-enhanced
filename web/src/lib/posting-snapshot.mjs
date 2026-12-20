@@ -13,7 +13,16 @@ import { resolveCodeRoot } from './core/code-root.mjs';
 export const postingCore = name => import(/* turbopackIgnore: true */
   pathToFileURL(path.join(resolveCodeRoot(process.cwd()), name)).href);
 
-const failure = () => new Error('Posting retrieval failed safely. A public HTTPS posting with one complete, live JobPosting record is required; no model was started.');
+// Diagnostics contain only local codes, never URLs, response bodies or native errors.
+class PostingFailure extends Error {
+  constructor(code = 'unverified', stage) {
+    super(`Posting retrieval failed safely${stage ? ` [${stage}: ${code}]` : ''}. A public HTTPS posting with one complete, live JobPosting record is required; no model was started.`);
+    this.code = code;
+    this.stage = stage;
+  }
+}
+const failure = (code, stage) => new PostingFailure(code, stage);
+const stagedFailure = (error, stage) => failure(error instanceof PostingFailure ? error.code : 'unverified', stage);
 export function postingUrl(value) {
   const url = new URL(value);
   const host = url.hostname.replace(/^\[|\]$/g, '');
@@ -37,7 +46,7 @@ export async function publicLookup(host, options, callback, lookup = dns.lookup)
 
 export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_000_000, request = https.request, jsonOnly = false } = {}) {
   const target = postingUrl(url);
-  signal?.throwIfAborted();
+  if (signal?.aborted) throw failure('cancelled');
   const allowedType = jsonOnly ? /^application\/json(?:;|$)/i : /^(text\/html|application\/ld\+json)(?:;|$)/i;
   return new Promise((resolve, reject) => {
     let bytes = 0, done = false, response, timer;
@@ -47,27 +56,29 @@ export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_
       done = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
-      if (error) { response?.destroy(); req.destroy(); reject(failure()); }
+      if (error) { response?.destroy(); req.destroy(); reject(error instanceof PostingFailure ? error : failure('network_error')); }
       else resolve(body);
     };
-    const abort = () => finish(failure());
+    const abort = () => finish(failure('cancelled'));
+    const networkError = () => finish(failure('network_error'));
     const req = request(target, {
       method: 'GET', agent: false, lookup: publicLookup,
       headers: { accept: jsonOnly ? 'application/json' : 'text/html,application/ld+json', 'accept-encoding': 'identity' },
     }, res => {
       response = res;
-      if (res.statusCode !== 200 || !allowedType.test(res.headers['content-type'] || '') ||
-          !['', 'identity'].includes(res.headers['content-encoding'] || '')) return finish(failure());
+      if (res.statusCode !== 200) return finish(failure(res.statusCode === 429 ? 'rate_limited' : 'http_status'));
+      if (!allowedType.test(res.headers['content-type'] || '') ||
+          !['', 'identity'].includes(res.headers['content-encoding'] || '')) return finish(failure('invalid_response'));
       res.on('data', chunk => {
         bytes += chunk.length;
-        if (bytes > maxBytes) finish(failure()); else chunks.push(Buffer.from(chunk));
+        if (bytes > maxBytes) finish(failure('byte_limit')); else chunks.push(Buffer.from(chunk));
       });
-      res.on('error', abort);
-      res.on('aborted', abort);
+      res.on('error', networkError);
+      res.on('aborted', networkError);
       res.on('end', () => finish(null, Buffer.concat(chunks).toString('utf8')));
     });
-    req.on('error', abort);
-    timer = setTimeout(abort, timeoutMs);
+    req.on('error', networkError);
+    timer = setTimeout(() => finish(failure('timeout')), timeoutMs);
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort(); else req.end();
   });
@@ -114,12 +125,12 @@ async function confirmAshbyShell(snapshot, options, classifyLiveness, decodeEnti
   if (source.hostname !== 'jobs.ashbyhq.com' || source.search || !match || resolved?.ats !== 'ashby' ||
       resolved.apiUrl !== `https://api.ashbyhq.com/posting-api/job-board/${match[1]}`) throw failure();
   const job = JSON.parse(snapshot.text);
-  if (job.identifier?.value !== match[2]) throw failure();
+  if (job.identifier?.value !== match[2]) throw failure('identity_mismatch');
   let board;
   try { board = JSON.parse(await retrievePosting(resolved.apiUrl, { ...options, jsonOnly: true })); }
-  catch { options.signal?.throwIfAborted(); throw failure(); }
+  catch (error) { throw stagedFailure(error, 'ashby_board'); }
   const postings = Array.isArray(board?.jobs) ? board.jobs.filter(p => p?.id === match[2]) : [];
-  if (postings.length !== 1) throw failure();
+  if (postings.length !== 1) throw failure('identity_mismatch');
   const posting = postings[0];
   // isListed is not sufficient: require the provider's job-specific apply URL
   // and byte-identical JD, in addition to identity, title and publication date.
@@ -127,21 +138,24 @@ async function confirmAshbyShell(snapshot, options, classifyLiveness, decodeEnti
       posting.jobUrl !== source.href || posting.applyUrl !== `${source.href}/application` ||
       text(posting.descriptionHtml) !== job.description ||
       !text(posting.publishedAt) || !Number.isFinite(Date.parse(posting.publishedAt)) ||
-      Date.parse(posting.publishedAt) > Date.now()) throw failure();
+      Date.parse(posting.publishedAt) > Date.now()) throw failure('evidence_mismatch');
   const visible = decodeEntities(job.description.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '));
   const live = classifyLiveness({ status: 200, requestedUrl: source.href, finalUrl: source.href, bodyText: visible });
   if (visible.replace(/\s+/g, ' ').trim().length < 200 ||
       (live.result === 'expired' && live.code !== 'insufficient_content') ||
       ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure();
-  options.signal?.throwIfAborted();
+  if (options.signal?.aborted) throw failure('cancelled');
   return Object.freeze({ ...snapshot,
     verification: 'ashby_listed_application_url_verified; eligibility and role-specific sponsorship not confirmed' });
 }
 
 export async function fetchPostingSnapshot(url, options) {
   const started = Date.now();
-  const body = await retrievePosting(url, options);
-  const snapshot = parsePosting(body, url);
+  let body, snapshot;
+  try {
+    body = await retrievePosting(url, options);
+    snapshot = parsePosting(body, url);
+  } catch (error) { throw stagedFailure(error, 'page'); }
   if (!body.trim().startsWith('{') && !body.trim().startsWith('[')) {
     const { classifyLiveness } = await postingCore('liveness-core.mjs');
     const { decodeEntities } = await postingCore('providers/_html-entities.mjs');
@@ -151,12 +165,14 @@ export async function fetchPostingSnapshot(url, options) {
       // Both responses share the original deadline and byte budget. No retries.
       const timeoutMs = (options?.timeoutMs ?? 15_000) - (Date.now() - started);
       const maxBytes = (options?.maxBytes ?? 1_000_000) - Buffer.byteLength(body);
-      if (timeoutMs <= 0 || maxBytes <= 0) throw failure();
-      return confirmAshbyShell(snapshot, { ...options, timeoutMs, maxBytes }, classifyLiveness, decodeEntities);
+      if (timeoutMs <= 0 || maxBytes <= 0) throw failure(timeoutMs <= 0 ? 'timeout' : 'byte_limit', 'ashby_board');
+      try {
+        return await confirmAshbyShell(snapshot, { ...options, timeoutMs, maxBytes }, classifyLiveness, decodeEntities);
+      } catch (error) { throw stagedFailure(error, 'ashby_board'); }
     }
     if (live.result === 'expired' || ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure();
   }
-  options?.signal?.throwIfAborted();
+  if (options?.signal?.aborted) throw failure('cancelled', 'page');
   return snapshot;
 }
 
