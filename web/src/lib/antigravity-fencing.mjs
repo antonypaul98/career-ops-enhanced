@@ -1,7 +1,12 @@
 // Reviewed Antigravity CLI contracts: https://antigravity.google/docs/permissions?tab=cli
 // Session-only overrides; never change the user's global permissions or billing.
 export const ANTIGRAVITY_VERSIONS = Object.freeze(["1.5.23", "1.5.24"]);
-export const ANTIGRAVITY_MODEL = "Gemini 4 Hydrogen (High)";
+// Stable catalog ID selects the model; display names are not identifiers.
+export const ANTIGRAVITY_MODEL = "gemini-4-hydrogen-high";
+// Reviewed stream init spellings only. Unknown models/labels still fail closed.
+export const ANTIGRAVITY_INIT_MODELS = Object.freeze([
+  ANTIGRAVITY_MODEL, "Gemini 4 Hydrogen (High)", "Gemini Hydrogen (High)",
+]);
 export const ANTIGRAVITY_REQUIRED_FLAGS = Object.freeze([
   "--settings", "--input-format", "--output-format", "--disable-slash-commands", "--print-timeout", "--model",
 ]);

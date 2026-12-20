@@ -23,7 +23,7 @@ test('session policy denies mutations, shell, browser actions and MCP without ch
 
 test('owned argv pins the reviewed native model, deadline, settings and disabled slash commands', () => {
   const args = fenceAntigravityArgs(['-p', 'PROMPT', '--output-format', 'stream-json'], CAPS.networkReadOnly);
-  assert.equal(args[args.indexOf('--model') + 1], 'Gemini 4 Hydrogen (High)');
+  assert.equal(args[args.indexOf('--model') + 1], 'gemini-4-hydrogen-high');
   assert.equal(args[args.indexOf('--print-timeout') + 1], '600s');
   assert.ok(args.includes('--disable-slash-commands'));
   assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), antigravityPolicy(CAPS.networkReadOnly));
@@ -74,4 +74,12 @@ test('native SUCCESS plus denied_actions can never publish even a plausible resp
   const result = parse({event:'result',result:{status:'SUCCESS',response:'valid looking report',denied_actions:[{action:'read_file',display_name:'ReadFile'}]}});
   assert.match(result.error, /denied/); assert.equal(result.text, undefined);
   assert.ok(parse({event:'init',init:{model:'unapproved-paid-model',permission_mode:'request-review'}}).error);
+});
+
+
+test('stream accepts only reviewed init model names and stable ID', () => {
+  for (const model of ['gemini-4-hydrogen-high', 'Gemini Hydrogen (High)', 'Gemini 4 Hydrogen (High)'])
+    assert.equal(parse({event:'init',init:{permission_mode:'request-review',model}}).initialized,true);
+  for (const model of ['gemini-4-hydrogen-high-paid', 'Gemini Hydrogen (Low)', 'Hydrogen', 'custom-paid', 'Future display name'])
+    assert.ok(parse({event:'init',init:{permission_mode:'request-review',model}}).error);
 });

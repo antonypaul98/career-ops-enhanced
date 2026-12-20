@@ -215,3 +215,26 @@ test('Windows cancellation awaits bounded taskkill tree cleanup', async () => {
   assert.deepEqual(calls, [['taskkill', ['/PID', '100', '/T', '/F']]]);
   assert.equal(settled, true);
 });
+
+
+for (const label of ['Gemini Hydrogen (High)', 'Gemini 4 Hydrogen (High)', 'Future display name'])
+  test('catalog identity is independent of display label: ' + label, async () => {
+    const fake = fakeProcesses((child, command) => {
+      child.stdout.end(command === 'models' ? 'gemini-4-hydrogen-high\t' + label : outputs[command]);
+      child.emit('close', 0);
+    });
+    await verifyAntigravityBinary('/fictional/agy', {}, fake.dependencies);
+    assert.deepEqual(fake.calls.map(c => c.args), [['--version'],['--help'],['models']]);
+  });
+for (const catalog of [
+  'custom-paid\tGemini 4 Hydrogen (High)',
+  'gemini-4-hydrogen-high-paid\tGemini Hydrogen (High)',
+  'gemini-4-hydrogen-high',
+  'gemini-4-hydrogen-high\t',
+  'gemini-4-hydrogen-high\tOne\ngemini-4-hydrogen-high\tTwo',
+]) test('rejects misleading or ambiguous model catalog: ' + JSON.stringify(catalog), async () => {
+  const fake = fakeProcesses((child, command) => {
+    child.stdout.end(command === 'models' ? catalog : outputs[command]); child.emit('close',0);
+  });
+  await assert.rejects(verifyAntigravityBinary('/fictional/agy', {}, fake.dependencies), /No model was started/);
+});

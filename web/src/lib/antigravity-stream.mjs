@@ -1,6 +1,6 @@
 // Documented NDJSON protocol, not Claude's similarly named stream format:
 // https://antigravity.google/docs/cli/headless/
-import { ANTIGRAVITY_MODEL } from "./antigravity-fencing.mjs";
+import { ANTIGRAVITY_MODEL, ANTIGRAVITY_INIT_MODELS } from "./antigravity-fencing.mjs";
 
 export function antigravityFailure(value) {
   const text = typeof value === "string" ? value : "";
@@ -18,9 +18,9 @@ export function parseAntigravityEvent(line) {
   let event;
   try { event = JSON.parse(line); } catch { return null; }
   if (event?.event === "init") {
-    if (event.init?.permission_mode !== "request-review" || event.init?.model !== ANTIGRAVITY_MODEL)
+    if (event.init?.permission_mode !== "request-review" || !ANTIGRAVITY_INIT_MODELS.includes(event.init?.model))
       return { error: "Antigravity reported an unexpected model or permission mode; stopped safely." };
-    return { initialized: true, status: "Antigravity ready (read-only worker)" };
+    return { initialized: true, status: `Antigravity ready (${ANTIGRAVITY_MODEL}; read-only worker)` };
   }
   if (event?.event === "step_update") {
     const step = event.step_update;

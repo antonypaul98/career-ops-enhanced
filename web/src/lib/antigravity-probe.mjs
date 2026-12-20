@@ -100,7 +100,9 @@ export async function verifyAntigravityBinary(bin, options = {}, dependencies = 
     if (ANTIGRAVITY_REQUIRED_FLAGS.some(flag => !new RegExp(`^\\s*${flag}\\s{2,}`, "m").test(text))) throw new Error(CONTRACT_ERROR);
     const models = await probe(["models"]);
     checkAbort();
-    if (!models.stdout.split(/\r?\n/).some(line => line.split("\t")[1] === ANTIGRAVITY_MODEL)) throw new Error(CONTRACT_ERROR);
+    const entries = models.stdout.split(/\r?\n/).map(line => line.split("\t"))
+      .filter(fields => fields[0] === ANTIGRAVITY_MODEL);
+    if (entries.length !== 1 || entries[0].length !== 2 || !entries[0][1].trim()) throw new Error(CONTRACT_ERROR);
   } finally {
     clearTimeout(deadline);
     signal?.removeEventListener("abort", cancel);
