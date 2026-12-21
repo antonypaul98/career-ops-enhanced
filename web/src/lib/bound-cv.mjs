@@ -6,7 +6,17 @@ import { spawn } from 'node:child_process';
 import { createProcessTreeStopper } from './process-tree.mjs';
 import { assertNotEvaluationOnly } from './evaluation-only-boundary.mjs';
 
-export const BOUND_CV_INSTRUCTION = 'Return exactly one <<cv-proposal>> line, then a JSON object with persona_id, payload and bindings, then <</cv-proposal>> on its own line. Use the existing C05 CV payload schema. Bind every factual JSON-pointer field to a supplied authority ref; copy approved wording exactly. Never emit HTML, invent facts or approve evidence. Set payload.page_format to letter or a4. If reviewed facts are insufficient, explain the pause and emit no proposal.';
+export const BOUND_CV_INSTRUCTION = [
+  'Return exactly one <<cv-proposal>> line, then a JSON object with persona_id, payload and bindings, then <</cv-proposal>> on its own line.',
+  'Use only the supplied authority records. Never emit HTML, invent facts or approve evidence.',
+  'Set persona_id to authority.persona_id and payload.page_format to letter or a4.',
+  'Use only one verbatim approved string for payload.summary (not an array), bound at /summary, or omit it.',
+  'For each experience entry use company and role from the named field_values, with dates and bullets only when approved.',
+  'Never split a heading yourself or move a bullet to a different employer. Omit an experience entry if either named company or role is missing.',
+  'Every factual leaf must have a JSON-pointer binding to the exact supplied ref: e.g. /experience/0/company and /experience/0/role each bind to their heading ref.',
+  'Omit unverified optional fields (including name and contact details); do not fill with blanks, placeholders, or guesses.',
+  'If there are no usable reviewed career facts, explain the pause and emit no proposal.',
+].join(' ');
 
 export function createBoundCvFilter() {
   let text = '', overflow = false;

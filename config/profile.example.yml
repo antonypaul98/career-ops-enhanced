@@ -365,3 +365,8 @@ cover_letter:
 #     cross_role_bucket: "all_EM_roles"
 #     applied_to: ["Senior Software Engineer"]
 #     last_apply_date: "2026-01-01"
+
+# Optional: interpret reviewed CV headings of the exact form
+# "### Role | Employer | Dates" in this order. The default stays employer-first.
+# resume:
+#   experience_heading_order: role-company-dates

@@ -21,7 +21,7 @@ function allowed(record, path) {
     && { experiences: 'experience', projects: 'projects', education: 'education' }[record.kind] === section
     && !/\/(?:bullets|description|coursework)(?:\/|$)/.test(path);
   if (record.scope === 'contextual_claim') {
-    if (section === 'summary') return true;
+    if (path === '/summary') return true;
     const naturalSection = { experience: 'experience', project: 'projects', education: 'education', certification: 'certifications' }[record.kind];
     if (section !== naturalSection) return false;
     if (section === 'certifications') return /\/title$/.test(path);
@@ -29,7 +29,7 @@ function allowed(record, path) {
   }
   if (section === 'skills' || section === 'competencies') return record.kind === 'skills'
     && /^\/skills\/\d+\/items(?:\/\d+)?$|^\/competencies\/\d+$/.test(path);
-  if (section === 'summary') return record.kind === 'summary';
+  if (section === 'summary') return path === '/summary' && record.kind === 'summary';
   if (section === 'experience') return record.kind === 'experiences' && /\/bullets\/\d+$/.test(path);
   if (section === 'projects') return record.kind === 'projects' && /\/(?:bullets\/\d+|description|tech)$/.test(path);
   if (section === 'education') return record.kind === 'education' && /\/description$/.test(path);

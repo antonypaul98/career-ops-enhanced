@@ -128,7 +128,7 @@ function bindBoldExperienceMetadata(records, cvText) {
   }
 }
 
-function bindReviewedHeadingFields(records) {
+function bindReviewedHeadingFields(records, experienceOrder) {
   for (const record of records.filter(item => item.heading && !item.field_values)) {
     // En dashes belong to date ranges; splitting those would make a year
     // masquerade as a location. Unknown heading formats stay conservative.
@@ -137,8 +137,23 @@ function bindReviewedHeadingFields(records) {
     const dated = [3, 4].includes(parts.length) && /\b(?:19|20)\d{2}\b/.test(last)
       && parts.slice(1, -1).every(part => !/\b(?:19|20)\d{2}\b/.test(part));
     if (record.kind === 'experiences') {
-      // Two-part upstream employer headers mean company/location, not role.
-      // A combined company/role/date heading has explicit reviewed positions.
+      // Role-first is an explicit profile convention for anchored CV Markdown
+      // headings with exactly three pipe-delimited fields, never guessed from
+      // seniority words, duplicated titles, or an employer/client name.
+      const evidence = record.binding.evidence;
+      const pipe = record.text.split(/\s+\|\s+/);
+      const roleFirst = experienceOrder === 'role-company-dates'
+        && evidence.source === 'cv.md' && /^###\s+/.test(evidence.quote)
+        && normalize(evidence.quote.replace(/^###\s+/, '')) === normalize(record.text)
+        && pipe.length === 3;
+      if (roleFirst) {
+        const [role, company, dates] = pipe;
+        record.field_values = dated && parts.length === 3
+          && [role, company].every(value => value.trim() && !/^client\s*:/i.test(value))
+          ? { company, role, dates, period: dates } : {};
+        continue;
+      }
+      // Preserve the upstream company-first layout and its two-part headers.
       record.field_values = { company: parts[0], ...(dated ? { role: parts[1], dates: last, period: last } : {}),
         ...(dated && parts.length === 4 ? { location: parts[2] } : {}) };
     } else if (record.kind === 'projects') record.field_values = { name: parts[0] };
@@ -229,7 +244,11 @@ export function loadResumeAuthority({ root, persona }) {
     bindCvExperienceMetadata(records, cvText);
     bindBoldExperienceMetadata(records, cvText);
   }
-  bindReviewedHeadingFields(records);
+  const experienceOrder = config?.resume?.experience_heading_order;
+  if (experienceOrder !== undefined && !['company-role-dates', 'role-company-dates'].includes(experienceOrder)) {
+    throw new Error('Unsupported résumé experience heading order');
+  }
+  bindReviewedHeadingFields(records, experienceOrder);
   for (const record of records) {
     if (record.parent_ref && !record.context_ref) record.context_ref = records.find(parent => parent.ref === record.parent_ref)?.context_ref;
   }
