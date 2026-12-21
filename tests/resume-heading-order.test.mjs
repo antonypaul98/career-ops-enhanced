@@ -1,29 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fixture } from '../web/tests/helpers/bound-cv-fixture.mjs';
+import * as yaml from 'js-yaml';
 import { loadResumeAuthority } from '../enhanced/resume-authority.mjs';
-import { tailorBoundResume } from '../enhanced/evidence-tailor.mjs';
-import { verifyBoundPayload } from '../enhanced/verify-resume.mjs';
 
-test('opted-in starter headings bind two same-title jobs without mixing facts', t => {
-  const f = fixture();
-  t.after(f.close);
-  const { root, lines, profile } = f;
+function headingFixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'career-resume-headings-'));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  for (const dir of ['config', 'data']) mkdirSync(join(root, dir));
   const config = join(root, 'config/profile.yml');
-  const headings = ['Systems Engineer | Example North | Jun 2025–present',
-    'Systems Engineer | Example South | Feb 2024–Jun 2025'];
-  lines.splice(6, 0, '- Client: Example Client');
-  headings.forEach((label, i) => {
-    const line = i === 0 ? 5 : 10;
-    lines[line - 1] = '### ' + label;
-    Object.assign(profile.experiences[i], { label, evidence: { source: 'cv.md', line, quote: lines[line - 1] } });
+  const lines = ['# Synthetic Candidate', '## Summary', 'Builds reliable data pipelines.',
+    '## Experience', '### Systems Engineer | Example North | Jun 2025–present',
+    '- Built Python ETL pipelines.', '- Client: Example Client',
+    '### Systems Engineer | Example South | Feb 2024–Jun 2025',
+    '- Maintained SQL reporting.', '## Skills', '- Python'];
+  const evidence = line => ({ source: 'cv.md', line, quote: lines[line - 1] });
+  const fact = (id, text, line) => ({ id, text, review_status: 'verified', evidence: evidence(line) });
+  const experience = (id, line, bullet) => ({
+    id, label: lines[line - 1].slice(4), review_status: 'verified', evidence: evidence(line), facts: [bullet],
   });
-  profile.skills[0].evidence.line = 9;
-  profile.experiences[1].facts[0].evidence.line = 11;
-  f.save();
+  const profile = {
+    schema_version: 1, candidate: {},
+    summary: [fact('summary', lines[2], 3)], skills: [fact('python', 'Python', 11)],
+    certifications: [], projects: [], education: [],
+    experiences: [
+      experience('employer', 5, fact('etl', 'Built Python ETL pipelines.', 6)),
+      experience('other', 8, fact('sql', 'Maintained SQL reporting.', 9)),
+    ],
+  };
+  writeFileSync(config, '{}\n');
+  writeFileSync(join(root, 'data/career-profile.yml'), yaml.dump(profile));
   writeFileSync(join(root, 'cv.md'), lines.join('\n'));
+  return { root, lines, config };
+}
+
+test('opted-in starter headings bind company, role and dates in core-only installs', t => {
+  const { root, config } = headingFixture(t);
   const load = () => loadResumeAuthority({ root, persona: { id: 'general' } });
   const heading = (authority, id) => authority.records.find(r => r.ref === 'master_profile:' + id);
   assert.equal(heading(load(), 'employer').field_values.company, 'Systems Engineer');
@@ -33,6 +47,18 @@ test('opted-in starter headings bind two same-title jobs without mixing facts', 
   assert.equal(heading(authority, 'other').field_values.company, 'Example South');
   assert.equal(heading(authority, 'employer').field_values.role, 'Systems Engineer');
   assert.equal(heading(authority, 'other').field_values.dates, 'Feb 2024–Jun 2025');
+});
+
+test('bound résumé rejects swapped headings, client substitution and cross-employer facts', {
+  // C05's shared boundary implementation is shipped with the optional dashboard.
+  skip: !existsSync(new URL('../web/src/', import.meta.url)) && 'optional dashboard is not installed',
+}, async t => {
+  const { tailorBoundResume } = await import('../enhanced/evidence-tailor.mjs');
+  const { verifyBoundPayload } = await import('../enhanced/verify-resume.mjs');
+  const { root, lines, config } = headingFixture(t);
+  writeFileSync(config, 'resume:\n  experience_heading_order: role-company-dates\n');
+  const authority = loadResumeAuthority({ root, persona: { id: 'general' } });
+
 
   const proposal = { persona_id: 'general', payload: { page_format: 'letter', summary: lines[2], experience: [
     { company: 'Example North', role: 'Systems Engineer', dates: 'Jun 2025–present', bullets: ['Built Python ETL pipelines.'] },
