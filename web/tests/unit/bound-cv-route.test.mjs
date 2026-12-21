@@ -23,7 +23,12 @@ test('actual dashboard C05 route', {skip:!process.env.C05_ROUTE_ACCEPTANCE}, asy
  fs.writeFileSync(path.join(f.root,'behavior'),'valid');
  const smoke=spawnSync(bin,['--version'],{cwd:f.root,encoding:'utf8'});assert.equal(smoke.status,0,smoke.stderr);
  const cvFile=path.join(f.root,'cv.md');
- const cvText=fs.readFileSync(cvFile,'utf8').replace('# Synthetic Candidate','**Synthetic Candidate**');
+ const heading='Analyst | Synthetic Employer | 2022–2024';
+ f.profile.experiences[0].label=heading;
+ f.profile.experiences[0].evidence.quote='### '+heading;
+ fs.appendFileSync(path.join(f.root,'config/profile.yml'),'resume:\n  experience_heading_order: role-company-dates\n');
+ const cvText=fs.readFileSync(cvFile,'utf8').replace('# Synthetic Candidate','**Synthetic Candidate**')
+  .replace('### Synthetic Employer — Analyst — 2022–2024','### '+heading);
  const emailLine=cvText.split('\n').length+1;
  fs.writeFileSync(cvFile,cvText+'\n**Email: synthetic@example.com**');
  f.profile.candidate.identity=[{id:'http-name',field:'name',text:'Synthetic Candidate',review_status:'verified',evidence:{source:'cv.md',line:1,quote:'**Synthetic Candidate**'}},{id:'http-email',field:'email',text:'synthetic@example.com',review_status:'verified',evidence:{source:'cv.md',line:emailLine,quote:'**Email: synthetic@example.com**'}}];f.save();
@@ -78,7 +83,11 @@ test('actual dashboard C05 route', {skip:!process.env.C05_ROUTE_ACCEPTANCE}, asy
  await t.test('valid proposal renders a real PDF through HTTP route',async()=>{
   fs.writeFileSync(path.join(f.root,'behavior'),'valid');const r=await request();const events=await r.text();
   assert.match(events,/"type":"done"/,events+'\n'+logs);assert.equal(artifacts().length,1);
-  const evidence=JSON.parse(fs.readFileSync(path.join(f.root,'output',artifacts()[0]+'.evidence.json'),'utf8'));assert.ok(evidence.snapshot.authority_sha256);assert.match(evidence.pdf_sha256,/^[a-f0-9]{64}$/);
+  const evidence=JSON.parse(fs.readFileSync(path.join(f.root,'output',artifacts()[0]+'.evidence.json'),'utf8'));assert.ok(evidence.snapshot.authority_sha256);
+  assert.equal(evidence.payload.experience[0].company,'Synthetic Employer');
+  assert.equal(evidence.payload.experience[0].role,'Analyst');
+  assert.equal(evidence.payload.summary,'Builds reliable data pipelines.');
+  assert.match(evidence.pdf_sha256,/^[a-f0-9]{64}$/);
   assert.equal(fs.readFileSync(path.join(f.root,'output',artifacts()[0])).subarray(0,4).toString(),'%PDF');
   const pdf=path.join(f.root,'output',artifacts()[0]);
   const {createHash}=await import('node:crypto');assert.equal(evidence.pdf_sha256,createHash('sha256').update(fs.readFileSync(pdf)).digest('hex'));
