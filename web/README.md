@@ -32,7 +32,7 @@ The server binds IPv4 loopback, so reach it as `localhost` or `127.0.0.1`;
 - **Explore** — the free reverse-ATS scan with an honest partial-dataset
   indicator, plus AI-assisted discovery (bring your own CLI/keys, including Grok Build CLI).
 - **Scheduled scans** — save local zero-token or full-dataset scans and run due
-  jobs through an optional Windows Task Scheduler worker.
+  jobs while the dashboard is up, or through an optional Windows Task Scheduler worker.
 - **Apply** — assisted form prefill with a hard rule inherited from the core:
   **it never submits for you** — you always press the button.
 - **Today / Analytics / CV / Config** — action queue, funnel + pipeline Sankey,
@@ -63,8 +63,10 @@ The server binds IPv4 loopback, so reach it as `localhost` or `127.0.0.1`;
 
 ## Scheduled scans on Windows
 
-Automatic recurring scans through Task Scheduler are Windows-only. On macOS and Linux,
-saved scans run only when you choose **Run now** on the Scheduled scans page.
+Task Scheduler integration is Windows-only. On macOS and Linux, the production
+dashboard (`npm start`) checks once a minute and runs due saved scans itself while
+it is up; an overdue scan runs once, not once per missed slot. Set
+`CAREER_OPS_SCAN_SCHEDULER=off` to go back to **Run now** only.
 The web UI can save scan definitions without installing an OS task. To check and
 run due jobs every 15 minutes, install the local worker from the repository root:
 

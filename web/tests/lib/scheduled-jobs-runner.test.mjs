@@ -24,6 +24,7 @@ import {
   enqueueDueJobs,
   executeJob,
   extractRolesFound,
+  scanCoverage,
   MAX_ATTEMPTS,
   MAX_RUNS,
   nextFutureRun,
@@ -519,4 +520,25 @@ test("a non-object scheduled-job patch is rejected by input validation", () => {
   for (const value of [null, "status", ["status"]]) {
     assert.throws(() => assertScheduledJobBody(value), /object/);
   }
+});
+
+test("a scan that reached no job board is a failure, not an empty success", () => {
+  const out = (over) => JSON.stringify({ companiesScanned: 50, unreachableBoards: 0, stoppedByOutage: false, postingsKept: 0, ...over });
+  assert.match(scanCoverage("full", out({ unreachableBoards: 50 })).failure, /None of the 50 job boards/);
+  assert.match(scanCoverage("full", out({ unreachableBoards: 20, stoppedByOutage: true })).failure, /stopped early/);
+  assert.deepEqual(scanCoverage("full", out({ unreachableBoards: 3 })), { failure: null, note: " 3 of 50 job boards could not be reached." });
+  assert.deepEqual(scanCoverage("full", out({})), { failure: null, note: "" });
+  assert.deepEqual(scanCoverage("full", out({ companiesScanned: 0 })), { failure: null, note: "" });
+  assert.deepEqual(scanCoverage("full", "not json"), { failure: null, note: "" });
+
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "career-ops-coverage-"));
+  try {
+    fs.writeFileSync(path.join(temp, "portals.yml"), "title_filter:\n  positive: [engineer]\n");
+    let calls = 0;
+    const result = executeJob(temp, { id: "11111111-1111-4111-8111-111111111111", engine: "full", filters: {} }, {
+      spawnFn: () => { calls += 1; return { status: 0, stdout: out({ unreachableBoards: 50 }) }; },
+    });
+    assert.equal(result.state, "failed");
+    assert.equal(calls, 1);
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
