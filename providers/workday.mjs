@@ -12,6 +12,7 @@
 // and omitted for the unbounded "30+ Days Ago" form.
 
 import { BROWSER_LIKE_USER_AGENT, fetchJsonWithRetry, sleep } from './_http.mjs';
+import { explicitEmploymentType } from './_config-utils.mjs';
 
 // Why one paginated pass (the unfaceted root crawl, or one facet-split slice)
 // stopped. COMPLETE covers both "ran out of pages" and "hit the offset
@@ -695,10 +696,7 @@ export function parseWorkdayResponse(json, entry) {
       // Preserve only explicit posting-level ATS metadata. The downstream
       // conservative classifier checks contradictions; generic bulletFields,
       // salary/benefits wording or category facets are NOT employment proof.
-      ...(typeof j.employmentType === 'string' && j.employmentType.trim()
-        ? { employmentType: j.employmentType.trim() }
-        : typeof j.timeType === 'string' && j.timeType.trim()
-          ? { employmentType: j.timeType.trim() } : {}),
+      ...explicitEmploymentType(j.employmentType, j.timeType),
     });
   }
   return jobs;

@@ -17,3 +17,16 @@ export function intInRange(val, def, min, max) {
   if (!Number.isFinite(n)) return def;
   return Math.min(max, Math.max(min, Math.trunc(n)));
 }
+
+/**
+ * Project a posting's own structured employment type, or nothing. Spread the
+ * result into a job so the field is absent, not empty, when the ATS omits it.
+ * Pass only per-posting ATS fields: facets, salary text and benefits copy are
+ * not evidence about a particular role.
+ * @param {...unknown} candidates first non-blank string wins
+ * @returns {{ employmentType?: string }}
+ */
+export function explicitEmploymentType(...candidates) {
+  const value = candidates.find(c => typeof c === 'string' && c.trim());
+  return typeof value === 'string' ? { employmentType: value.trim().slice(0, 100) } : {};
+}

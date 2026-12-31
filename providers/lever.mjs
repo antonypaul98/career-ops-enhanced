@@ -1,4 +1,6 @@
 // @ts-check
+import { explicitEmploymentType } from './_config-utils.mjs';
+
 /** @typedef {import('./_types.js').Provider} Provider */
 
 // Lever provider — hits the public postings endpoint.
@@ -96,6 +98,7 @@ export default {
       // payload, no per-job request) — enables scan.mjs content_filter.
       description: typeof j.descriptionPlain === 'string' ? j.descriptionPlain : '',
       postedAt: typeof j.createdAt === 'number' ? j.createdAt : undefined,
+      ...explicitEmploymentType(j.categories?.commitment),
     }));
   },
 };

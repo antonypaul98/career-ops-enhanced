@@ -12,6 +12,7 @@
 // requests out to dodge rate-limiting).
 // See .planning/codebase/ashby-scan-abort-diagnosis.md.
 import { fetchJsonWithRetry } from './_http.mjs';
+import { explicitEmploymentType } from './_config-utils.mjs';
 
 const ASHBY_TIMEOUT_MS = 30_000;
 const ASHBY_RETRIES = 2;
@@ -327,6 +328,7 @@ export default {
       description: typeof j.descriptionPlain === 'string' ? j.descriptionPlain : '',
       salary: parseCompensation(j),
       postedAt: toEpochMs(j.publishedAt),
+      ...explicitEmploymentType(j.employmentType),
     }));
   },
 };
