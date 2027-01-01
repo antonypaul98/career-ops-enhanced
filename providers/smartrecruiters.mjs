@@ -18,7 +18,7 @@
 // alive" — it is skipped entirely while verify-portals is probing, and runs
 // in small batches so a 400-posting board cannot hammer the shared API host.
 
-import { intInRange } from './_config-utils.mjs';
+import { intInRange, explicitEmploymentType } from './_config-utils.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 
 const ALLOWED_SMARTRECRUITERS_HOSTS = new Set(['api.smartrecruiters.com']);
@@ -224,6 +224,7 @@ export function parseSmartRecruitersResponse(json, companyName) {
         url = `https://jobs.smartrecruiters.com/${companySlug}/${j.id}${slugified ? `-${slugified}` : ''}`;
       }
     }
-    return { title: j.name || '', url, location, company: companyName, id: typeof j.id === 'string' || typeof j.id === 'number' ? String(j.id) : undefined };
+    return { title: j.name || '', url, location, company: companyName, id: typeof j.id === 'string' || typeof j.id === 'number' ? String(j.id) : undefined,
+      ...explicitEmploymentType(j.typeOfEmployment?.label) };
   });
 }

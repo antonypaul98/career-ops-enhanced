@@ -35,6 +35,11 @@
  *                               usable date. scan.mjs ignores it; consumers
  *                               like scan-ats-full.mjs use it for recency
  *                               filtering.
+ * @property {string} [employmentType] The posting's own structured employment
+ *                               type, verbatim ("FullTime", "Contract"). Attach
+ *                               only a per-posting ATS field, never a guess from
+ *                               prose or facets; lib/explore-qualifier.mjs
+ *                               decides what it means.
  * @property {{min?: number, max?: number, currency?: string}} [salary]
  *                               Annualized compensation, attached ONLY when the
  *                               source exposes real figures — never inferred
