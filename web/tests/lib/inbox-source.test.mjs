@@ -13,6 +13,12 @@ test('a BambooHR role is labelled by its real host only', () => {
   for (const url of ['https://bamboohr.com.evil.example/careers/1', 'https://notbamboohr.com/careers/1']) assert.equal(sourceFromUrl(url), null);
 });
 
+test('SmartRecruiters is on for a new search and labelled by its real host only', () => {
+  assert.ok(DEFAULT_FILTERS.ats.includes('smartrecruiters'));
+  assert.equal(sourceFromUrl('https://jobs.smartrecruiters.com/ExampleCo/1-engineer'), 'smartrecruiters');
+  for (const url of ['https://smartrecruiters.com.evil.example/a/1', 'https://notsmartrecruiters.com/a/1']) assert.equal(sourceFromUrl(url), null);
+});
+
 test('BambooHR is offered but only used when chosen, and the choice survives a shared link', () => {
   assert.ok(ATS_SOURCES.includes('bamboohr'));
   assert.ok(!DEFAULT_FILTERS.ats.includes('bamboohr'));

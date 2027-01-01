@@ -20,6 +20,7 @@
 
 import { intInRange, explicitEmploymentType } from './_config-utils.mjs';
 import { htmlToText } from './_html-to-text.mjs';
+import { countryName } from './_region-name.mjs';
 
 const ALLOWED_SMARTRECRUITERS_HOSTS = new Set(['api.smartrecruiters.com']);
 const SR_CAREERS_HOSTS = new Set(['careers.smartrecruiters.com', 'jobs.smartrecruiters.com']);
@@ -135,7 +136,7 @@ export default {
       const apiUrl = buildPostingsUrl(slug, page * SR_PAGE_SIZE);
       assertSmartRecruitersUrl(apiUrl);
       const json = await ctx.fetchJson(apiUrl, { redirect: 'error' });
-      const parsed = parseSmartRecruitersResponse(json, entry.name);
+      const parsed = parseSmartRecruitersResponse(json, entry.name, slug);
       if (parsed.length === 0) break;
       all.push(...parsed);
       if (parsed.length < SR_PAGE_SIZE) break;  // last page (short)
@@ -187,16 +188,27 @@ export default {
  *   cosmetic. If `ref` is missing or untrusted, synthesise the same shape from
  *   the company slug + posting id.
  *
+ * - postedAt: `releasedDate`, the documented publication time
+ *   (developers.smartrecruiters.com/docs/objects). Without it every posting is
+ *   undated, and a fresh-only sweep drops undated roles.
+ *
  * @param {any} json
  * @param {string} companyName
- * @returns {Array<{title: string, url: string, company: string, location: string, id?: string}>}
+ * @param {string} [boardSlug] the account id, when it differs from the display name
+ * @returns {Array<{title: string, url: string, company: string, location: string, id?: string, postedAt?: number}>}
  */
-export function parseSmartRecruitersResponse(json, companyName) {
+export function parseSmartRecruitersResponse(json, companyName, boardSlug = '') {
   const items = json?.content;
   if (!Array.isArray(items)) return [];
   return items.map(j => {
     const loc = j.location || {};
-    const fullLocation = loc.fullLocation || [loc.city, loc.region, loc.country].filter(Boolean).join(', ');
+    // `country` is an ISO code ("us"). Spelled out, a place cannot be misread:
+    // "Pune, MH, in" is not Indiana.
+    const country = typeof loc.country === 'string' ? countryName(loc.country.trim()) : '';
+    let fullLocation = loc.fullLocation || [loc.city, loc.region].filter(Boolean).join(', ');
+    if (country && !fullLocation.toLowerCase().includes(country.toLowerCase()) && !/\b(USA?|UK|UAE)$/.test(fullLocation)) {
+      fullLocation = [fullLocation, country].filter(Boolean).join(', ');
+    }
     const remote = loc.remote ? 'Remote' : '';
     const location = [fullLocation, remote].filter(Boolean).join(', ');
     const slugified = (j.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -219,12 +231,14 @@ export function parseSmartRecruitersResponse(json, companyName) {
       }
     }
     if (!url && j.id) {
-      const companySlug = (companyName || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const companySlug = boardSlug || (companyName || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       if (companySlug) {
         url = `https://jobs.smartrecruiters.com/${companySlug}/${j.id}${slugified ? `-${slugified}` : ''}`;
       }
     }
+    const postedAt = typeof j.releasedDate === 'string' ? Date.parse(j.releasedDate) : NaN;
     return { title: j.name || '', url, location, company: companyName, id: typeof j.id === 'string' || typeof j.id === 'number' ? String(j.id) : undefined,
+      ...(Number.isNaN(postedAt) ? {} : { postedAt }),
       ...explicitEmploymentType(j.typeOfEmployment?.label) };
   });
 }

@@ -120,21 +120,56 @@ async function fetchBambooSnapshot(source, options) {
   const title = text(opening?.jobOpeningName), description = text(opening?.description), share = text(opening?.jobOpeningShareUrl);
   const shared = share && bambooPosting(share);
   if (!title || (share && (!shared || shared.origin + shared.pathname.replace(/\/$/, '') !== page))) throw failure('identity_mismatch', 'bamboohr_detail');
-  // Only an explicitly open record is evidence of a live posting.
-  if (!/^open$/i.test(text(opening.jobOpeningStatus)) || description.length > 100_000) throw failure('evidence_mismatch', 'bamboohr_detail');
-  const { classifyLiveness } = await postingCore('liveness-core.mjs');
-  const { decodeEntities } = await postingCore('providers/_html-entities.mjs');
-  const visible = visibleText(description, decodeEntities);
-  const live = classifyLiveness({ status: 200, requestedUrl: source.href, finalUrl: source.href, bodyText: visible });
-  if (visible.replace(/\s+/g, ' ').trim().length < 200 ||
-      (live.result === 'expired' && live.code !== 'insufficient_content') ||
-      ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure('evidence_mismatch', 'bamboohr_detail');
+  await requireOpenDescription(/^open$/i.test(text(opening.jobOpeningStatus)), description, source, 'bamboohr_detail');
   if (options?.signal?.aborted) throw failure('cancelled', 'bamboohr_detail');
   const jd = JSON.stringify({ ...opening, description }, null, 2);
   // The record does not name the employer; its BambooHR account name does.
   return Object.freeze({ url: source.href, title, company: source.hostname.split('.')[0], text: jd,
     verification: 'bamboohr_open_detail_verified; eligibility and role-specific sponsorship not confirmed',
     sha256: createHash('sha256').update(jd).digest('hex') });
+}
+
+// A SmartRecruiters posting is read from the documented public Posting API, whose
+// `active` flag says whether it is live (developers.smartrecruiters.com/docs/objects).
+async function smartRecruitersPosting(value) {
+  const url = postingUrl(value);
+  if (url.hostname !== 'jobs.smartrecruiters.com') return null;
+  const { resolveAtsApi } = await postingCore('liveness-api.mjs');
+  const resolved = resolveAtsApi(url.origin + url.pathname);
+  return resolved?.ats === 'smartrecruiters' ? { url, ...resolved } : null;
+}
+
+async function fetchSmartRecruitersSnapshot({ url, apiUrl, parts }, options) {
+  const stage = 'smartrecruiters_detail';
+  let posting;
+  try { posting = JSON.parse(await retrievePosting(apiUrl, { ...options, jsonOnly: true })); }
+  catch (error) { throw stagedFailure(error, stage); }
+  const title = text(posting?.name), company = text(posting?.company?.name);
+  if (!title || !company || String(posting.id) !== parts.id ||
+      text(posting.company.identifier).toLowerCase() !== parts.company.toLowerCase()) throw failure('identity_mismatch', stage);
+  // `creator` names a recruiter, which is not evidence about the job.
+  const { jobAd, creator, ...record } = posting;
+  const description = ['companyDescription', 'jobDescription', 'qualifications', 'additionalInformation']
+    .map(key => [text(jobAd?.sections?.[key]?.title), text(jobAd?.sections?.[key]?.text)].filter(Boolean).join('\n')).filter(Boolean).join('\n\n');
+  await requireOpenDescription(posting.active === true, description, url, stage);
+  if (options?.signal?.aborted) throw failure('cancelled', stage);
+  const jd = JSON.stringify({ ...record, description }, null, 2);
+  return Object.freeze({ url: url.href, title, company, text: jd,
+    verification: 'smartrecruiters_active_detail_verified; eligibility and role-specific sponsorship not confirmed',
+    sha256: createHash('sha256').update(jd).digest('hex') });
+}
+
+// Only a record the source marks open, with a real description that does not
+// itself say the job is closed, is evidence of a live posting.
+async function requireOpenDescription(open, description, source, stage) {
+  if (!open || description.length > 100_000) throw failure('evidence_mismatch', stage);
+  const { classifyLiveness } = await postingCore('liveness-core.mjs');
+  const { decodeEntities } = await postingCore('providers/_html-entities.mjs');
+  const visible = visibleText(description, decodeEntities);
+  const live = classifyLiveness({ status: 200, requestedUrl: source.href, finalUrl: source.href, bodyText: visible });
+  if (visible.replace(/\s+/g, ' ').trim().length < 200 ||
+      (live.result === 'expired' && live.code !== 'insufficient_content') ||
+      ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure('evidence_mismatch', stage);
 }
 
 const text = value => typeof value === 'string' ? value.trim() : '';
@@ -254,9 +289,10 @@ const isBlankShell = (html, decodeEntities) =>
 
 export async function fetchPostingSnapshot(url, options) {
   const started = Date.now();
-  let body, snapshot, bamboo;
-  try { bamboo = bambooPosting(url); } catch (error) { throw stagedFailure(error, 'page'); }
+  let body, snapshot, bamboo, smart;
+  try { bamboo = bambooPosting(url); smart = await smartRecruitersPosting(url); } catch (error) { throw stagedFailure(error, 'page'); }
   if (bamboo) return fetchBambooSnapshot(bamboo, options);
+  if (smart) return fetchSmartRecruitersSnapshot(smart, options);
   try {
     body = await retrievePosting(retrievalUrl(url), options);
     snapshot = parsePosting(body, url);

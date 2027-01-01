@@ -355,3 +355,44 @@ test('a BambooHR posting that is closed, unstated, thin, mismatched or unreachab
   await assert.rejects(fetchPostingSnapshot(bambooUrl, bambooTransport(null)), /bamboohr_detail/);
   await assert.rejects(fetchPostingSnapshot(bambooUrl, bambooTransport(opening, { status: 302 })), /http_status/);
 });
+
+// A SmartRecruiters posting is read from its record in the public Posting API.
+const smartUrl = 'https://jobs.smartrecruiters.com/ExampleCo2/744000111111111-platform-engineer';
+const smartPosting = { id: '744000111111111', name: 'Platform Engineer', active: true, releasedDate: '2026-12-30T10:00:00.000Z',
+  company: { name: 'Example Co', identifier: 'ExampleCo2' }, creator: { name: 'Synthetic Recruiter' }, location: { city: 'Austin', region: 'TX', country: 'us' },
+  jobAd: { sections: { jobDescription: { title: 'Job Description', text: '<p>' + 'Build and run the synthetic delivery platform. '.repeat(8) + '</p>' }, qualifications: { title: 'Qualifications', text: '<p>Kubernetes</p>' } } } };
+function smartTransport(value, status = 200) {
+  const calls = [];
+  return { calls, request(target, _options, callback) {
+    calls.push(String(target));
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    req.end = () => queueMicrotask(() => {
+      const res = new PassThrough();
+      res.statusCode = status; res.headers = { 'content-type': 'application/json;charset=utf-8' };
+      callback(res);
+      res.end(JSON.stringify(value));
+    });
+    return req;
+  } };
+}
+
+test('a live SmartRecruiters posting is scored from its own API record', async () => {
+  const t = smartTransport(smartPosting);
+  const snapshot = await fetchPostingSnapshot(smartUrl, t);
+  assert.deepEqual(t.calls, ['https://api.smartrecruiters.com/v1/companies/ExampleCo2/postings/744000111111111']);
+  assert.deepEqual([snapshot.url, snapshot.title, snapshot.company], [smartUrl, 'Platform Engineer', 'Example Co']);
+  const jd = JSON.parse(snapshot.text);
+  assert.match(jd.description, /synthetic delivery platform[\s\S]*Qualifications[\s\S]*Kubernetes/);
+  assert.deepEqual(jd.location, smartPosting.location);
+  assert.equal(snapshot.text.includes('Synthetic Recruiter'), false);
+});
+
+test('a SmartRecruiters posting that is inactive, unstated, thin, mismatched or unreachable is refused', async () => {
+  const ad = (html) => ({ jobAd: { sections: { jobDescription: { text: html } } } });
+  for (const change of [{ active: false }, { active: undefined }, { id: '1' }, { name: '' }, ad('<p>Soon</p>'), { jobAd: null },
+    { company: { name: 'Other', identifier: 'Other' } }, ad(smartPosting.jobAd.sections.jobDescription.text + ' This position is closed and no longer accepting applications.')])
+    await assert.rejects(fetchPostingSnapshot(smartUrl, smartTransport({ ...smartPosting, ...change })), /smartrecruiters_detail/);
+  await assert.rejects(fetchPostingSnapshot(smartUrl, smartTransport(null)), /smartrecruiters_detail/);
+  await assert.rejects(fetchPostingSnapshot(smartUrl, smartTransport(smartPosting, 404)), /http_status/);
+});
