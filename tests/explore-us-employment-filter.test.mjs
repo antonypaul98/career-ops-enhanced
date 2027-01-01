@@ -13,7 +13,7 @@ test("USA-only accepts explicit states, DC, and US remote, not ambiguous remote"
   for (const loc of ["Austin, TX", "New York, NY", "California", "Washington, DC", "Remote - United States", "Remote, USA", "Chicago, Illinois", "Albuquerque, New Mexico", "US-TX-Austin"]) {
     assert.equal(usLocationVerdict(loc), "us", loc);
   }
-  for (const loc of ["London, UK", "Remote, India", "Toronto, Canada", "US / Europe", "New York, NY; London, UK", "Mexico City, Mexico", "New Mexico or Mexico"]) {
+  for (const loc of ["London, UK", "Remote, India", "Toronto, Canada", "US / Europe", "Mexico City, Mexico"]) {
     assert.equal(usLocationVerdict(loc), "non_us", loc);
   }
   for (const loc of ["Remote", "Worldwide", "", "CA", "Georgia", "Dublin", "Remote, unspecified"]) {
@@ -27,6 +27,16 @@ test("USA-only keeps bare US cities and never reads a foreign country code as a 
       "New London, CT", "Indianapolis, IN", "Wilmington, DE", "Ontario, CA", "San Francisco, CA | London", "Austin, TX; Bengaluru, IN", "Toronto, San Francisco, CA"],
     non_us: ["Bengaluru, IN", "Pune, Maharashtra, IN", "Berlin, DE", "Toronto, CA", "Vancouver, CA", "Waterloo, ON, CA", "Bogotá, CO", "Boston, GB", "London", "San Jose, Costa Rica"],
     unknown: ["San Jose", "Portland", "Cambridge", "Birmingham", "Remote - North America"],
+  };
+  for (const [verdict, places] of Object.entries(expected)) for (const loc of places) assert.equal(usLocationVerdict(loc), verdict, loc);
+});
+
+test("USA-only keeps a role open in a US place and a foreign one, whether or not the foreign country is named", { skip: !hasWeb }, () => {
+  const expected = {
+    us: ["New York, NY; London, UK", "London, United Kingdom · Austin, TX", "San Jose, CA; Toronto, Canada", "Remote - US or Canada", "England · United States · Remote",
+      "San Francisco | Bengaluru, India", "Boston, MA · Canada", "Dublin, Ireland / Dublin, OH", "New Mexico or Mexico", "San Francisco · United States · London · United Kingdom"],
+    non_us: ["Boston · United Kingdom", "Kochi, IN · India", "Mannheim, DE; Munich, Germany", "Halifax, CA · Canada", "Pune, India | US time zones", "Canada or non-US",
+      "Remote, India & US hours", "New York, UK", "Paris, France · Berlin, Germany", "US / Europe", "United States, Canada or worldwide"],
   };
   for (const [verdict, places] of Object.entries(expected)) for (const loc of places) assert.equal(usLocationVerdict(loc), verdict, loc);
 });

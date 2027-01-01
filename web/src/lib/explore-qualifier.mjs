@@ -37,8 +37,29 @@ function namesForeignCity(place) {
   });
 }
 
+// "US hours", "non-US" and "outside the US" name the country but not as a place to
+// work. They only matter beside a foreign place: "Pune, India | US time zones".
+const US_NOT_A_PLACE_RE = /\b(?:non|not|outside|except|excluding|hours?|time\s*zones?|shifts?|overlap|customers?|clients?)\b/i;
+// "New Mexico" is a US state, not Mexico (same exception as scan.mjs).
+const namesForeignCountry = (text) => NON_US.test(text.replace(/\bnew\s+mexico\b/gi, ""));
+
+const isBareForeignCountry = (part = "") => NON_US.test(part) && !/\p{L}/u.test(part.replace(NON_US, ""));
+const CODE_OF_COUNTRY = { IN: /\bindia\b/i, DE: /\bgermany\b/i, CO: /\bcolombia\b/i, AR: /\bargentina\b/i, IL: /\bisrael\b/i, ID: /\bindonesia\b/i };
+
+// Whether a part of a list that also names a foreign country can still prove a US
+// place. Boards print one office as two parts, "Boston · United Kingdom" or
+// "Kochi, IN · India", so a bare city or an ambiguous code there proves nothing.
+function standsAlone(part, next, whole) {
+  if (US_NOT_A_PLACE_RE.test(part)) return false;
+  if (COUNTRY_US.test(part) || STATES_RE.test(part)) return true;
+  const code = part.match(/,\s*([A-Z]{2})\s*$/)?.[1];
+  if (CODE_OF_COUNTRY[code]?.test(whole)) return false;
+  return !isBareForeignCountry(next) || Boolean(code && !(code === "CA" && /canada/i.test(next)));
+}
+
 // One place from a list such as "San Francisco, CA | London".
 function placeVerdict(place) {
+  if (namesForeignCountry(place)) return "non_us";
   const named = COUNTRY_US.test(place) || STATES_RE.test(place) || US_CITY_RE.test(place) ||
     /\bWashington\s+State\b/i.test(place) || /\b(?:Atlanta|Savannah),?\s+Georgia\b/i.test(place);
   if (named) return "us";
@@ -74,11 +95,13 @@ export function usLocationVerdict(location, url = "") {
   // The link only fills a gap. It never overrules a place the board states.
   if (linkPlace && (!s || LOCATION_COUNT_RE.test(s) || s.replace(/\s+/g, " ") === linkPlace)) s = withStateComma(linkPlace);
   if (!s) return "unknown";
-  // Global or cross-border roles are not exclusively US, even if US is listed.
-  // "New Mexico" is a US state, not Mexico (same exception as scan.mjs).
-  if (NON_US.test(s.replace(/\bnew\s+mexico\b/gi, "")) || /\b(?:worldwide|global|anywhere|international)\b/i.test(s)) return "non_us";
-  const places = s.split(/[;|/•·\n]|\s(?:or|and)\s|\s&\s/i).map(placeVerdict);
-  // A role open in a US city is a US role even when a foreign office is listed too.
+  // A region or "anywhere" is not a US opening, even if US is listed beside it.
+  if (/\b(?:worldwide|global|anywhere|international|europe|emea|apac|latam)\b/i.test(s)) return "non_us";
+  let places = s.split(/[;|/•·\n]|\s(?:or|and)\s|\s&\s/i);
+  if (namesForeignCountry(s)) places = places.filter((place, i) => isBareForeignCountry(place) || standsAlone(place, places[i + 1], s));
+  places = places.map(placeVerdict);
+  // A role open in a US place is a US role even when a foreign office is listed too,
+  // whether that office prints its country ("London, UK") or not ("London").
   if (places.includes("us")) return "us";
   if (places.includes("non_us")) return "non_us";
   // Remote without an explicit US country/state is NOT US evidence.
