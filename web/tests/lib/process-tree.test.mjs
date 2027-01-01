@@ -4,6 +4,23 @@ import { createProcessTreeStopper } from "../../src/lib/process-tree.mjs";
 import { EventEmitter, once } from "node:events";
 import { spawn, execFileSync } from "node:child_process";
 
+// A container's init may briefly retain a dead orphan as a zombie. It cannot
+// execute or retain external activity; report only a process that is live.
+async function stillRunning(pid) {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      process.kill(pid, 0);
+      const state = execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim();
+      if (!state || state.startsWith("Z")) return false;
+    } catch (error) {
+      if (error.code === "ESRCH" || error.status === 1) return false;
+      throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  return true;
+}
+
 test("POSIX cancellation targets the process group once and can be settled", () => {
   const signals = [];
   const child = { pid: 42, kill() { throw new Error("fallback should not run"); } };
@@ -38,7 +55,7 @@ test("a child closing first cannot cancel escalation for a surviving grandchild"
   stopper.stop();
   await closed;
   await new Promise(resolve => setTimeout(resolve, 350));
-  assert.throws(() => process.kill(descendant, 0), { code: "ESRCH" });
+  assert.equal(await stillRunning(descendant), false, "resistant descendant survived escalation");
 });
 
 test("short-lived controller awaits escalation after its leader exits", { skip: process.platform === "win32" }, async t => {
@@ -57,18 +74,7 @@ test("short-lived controller awaits escalation after its leader exits", { skip: 
   const pids=JSON.parse(data.toString());
   t.after(()=>{try {process.kill(-pids.leader,'SIGKILL');} catch {}});
   const [code]=await closed;assert.equal(code,0,stderr);
-  // A container's init may briefly retain a dead orphan as a zombie. It cannot
-  // execute or retain external activity; fail only if a live process remains.
-  let running=true;
-  for(let attempt=0;attempt<20;attempt++) {
-    try {
-      process.kill(pids.grandchild,0);
-      const state=execFileSync('ps',['-o','stat=','-p',String(pids.grandchild)],{encoding:'utf8'}).trim();
-      if(!state || state.startsWith('Z')) {running=false;break;}
-    } catch(error) {if(error.code==='ESRCH'||error.status===1) {running=false;break;}throw error;}
-    await new Promise(resolve=>setTimeout(resolve,20));
-  }
-  assert.equal(running,false,'resistant descendant survived controller completion');
+  assert.equal(await stillRunning(pids.grandchild),false,'resistant descendant survived controller completion');
 });
 
 test("awaited cleanup preserves the stop boolean API and confirms group signalling", async () => {

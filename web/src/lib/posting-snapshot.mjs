@@ -88,6 +88,9 @@ export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_
 
 const text = value => typeof value === 'string' ? value.trim() : '';
 
+const visibleText = (html, decodeEntities) =>
+  decodeEntities(html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '));
+
 export function parsePosting(body, url, now = new Date()) {
   const source = postingUrl(url).href;
   const blocks = body.trim().startsWith('{') || body.trim().startsWith('[') ? [body]
@@ -139,7 +142,7 @@ async function confirmAshbyShell(snapshot, options, classifyLiveness, decodeEnti
       text(posting.descriptionHtml) !== job.description ||
       !text(posting.publishedAt) || !Number.isFinite(Date.parse(posting.publishedAt)) ||
       Date.parse(posting.publishedAt) > Date.now()) throw failure('evidence_mismatch');
-  const visible = decodeEntities(job.description.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '));
+  const visible = visibleText(job.description, decodeEntities);
   const live = classifyLiveness({ status: 200, requestedUrl: source.href, finalUrl: source.href, bodyText: visible });
   if (visible.replace(/\s+/g, ' ').trim().length < 200 ||
       (live.result === 'expired' && live.code !== 'insufficient_content') ||
@@ -148,6 +151,55 @@ async function confirmAshbyShell(snapshot, options, classifyLiveness, decodeEnti
   return Object.freeze({ ...snapshot,
     verification: 'ashby_listed_application_url_verified; eligibility and role-specific sponsorship not confirmed' });
 }
+
+// Workday adds "-1", "-2"... to the public path when one requisition is posted
+// more than once; jobReqId itself never carries that suffix.
+const workdayRequisitionMatches = (pathId, jobReqId) =>
+  Boolean(jobReqId) && (pathId === jobReqId || pathId.replace(/-\d{1,2}$/, '') === jobReqId);
+
+// A known Workday SPA can return a complete JSON-LD posting inside an empty
+// HTML shell. Use its resolved same-origin per-job detail only to confirm it,
+// never to override an explicit closed, challenge, login or listing signal.
+async function confirmWorkdayShell(snapshot, options, classifyLiveness, decodeEntities) {
+  const source = postingUrl(snapshot.url);
+  const { resolveAtsApi } = await postingCore('liveness-api.mjs');
+  const resolved = resolveAtsApi(source.href);
+  if (resolved?.ats !== 'workday' || postingUrl(resolved.apiUrl).origin !== source.origin) throw failure();
+  const pathId = resolved.parts.jobPath.match(/_([a-z0-9-]+)$/i)?.[1];
+  if (!pathId) throw failure('identity_mismatch');
+
+  let info;
+  try { info = JSON.parse(await retrievePosting(resolved.apiUrl, { ...options, jsonOnly: true }))?.jobPostingInfo; }
+  catch (error) { throw stagedFailure(error, 'workday_detail'); }
+  const description = text(info?.jobDescription);
+  if (!workdayRequisitionMatches(pathId, text(info?.jobReqId)) ||
+      text(info.title) !== snapshot.title || !text(info.externalUrl)) throw failure('identity_mismatch');
+  const external = postingUrl(info.externalUrl);
+  const externalDetail = resolveAtsApi(external.href);
+  if (external.origin !== source.origin || externalDetail?.ats !== 'workday' ||
+      externalDetail.parts.site.toLowerCase() !== resolved.parts.site.toLowerCase() ||
+      externalDetail.parts.jobPath !== resolved.parts.jobPath) throw failure('identity_mismatch');
+  if (info.canApply !== true || description.length < 200 || description.length > 100_000) throw failure('evidence_mismatch');
+
+  const visible = visibleText(description, decodeEntities);
+  if (visible.replace(/\s+/g, ' ').trim().length < 200) throw failure('evidence_mismatch');
+  // canApply can disagree with the returned content. The replacement JD must
+  // pass the same closure/challenge checks as the public page before archiving.
+  // The 200-character threshold above replaces the general HTML-page length
+  // heuristic; all actual negative content signals still block.
+  const live = classifyLiveness({ status: 200, requestedUrl: source.href, finalUrl: source.href, bodyText: visible });
+  if ((live.result === 'expired' && live.code !== 'insufficient_content') ||
+      ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure('evidence_mismatch');
+  if (options.signal?.aborted) throw failure('cancelled');
+  const jd = JSON.stringify({ ...JSON.parse(snapshot.text), description }, null, 2);
+  return Object.freeze({ ...snapshot, text: jd,
+    verification: 'workday_detail_verified; eligibility and role-specific sponsorship not confirmed',
+    sha256: createHash('sha256').update(jd).digest('hex') });
+}
+
+// A document title and a "JavaScript required" notice are not page content.
+const isBlankShell = (html, decodeEntities) =>
+  !visibleText(html.replace(/<(title|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ' '), decodeEntities).trim();
 
 export async function fetchPostingSnapshot(url, options) {
   const started = Date.now();
@@ -159,16 +211,20 @@ export async function fetchPostingSnapshot(url, options) {
   if (!body.trim().startsWith('{') && !body.trim().startsWith('[')) {
     const { classifyLiveness } = await postingCore('liveness-core.mjs');
     const { decodeEntities } = await postingCore('providers/_html-entities.mjs');
-    const visible = decodeEntities(body.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '));
+    const visible = visibleText(body, decodeEntities);
     const live = classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText: visible });
-    if (live.code === 'insufficient_content' && postingUrl(url).hostname === 'jobs.ashbyhq.com') {
+    const host = postingUrl(url).hostname;
+    const [stage, confirm] = host === 'jobs.ashbyhq.com' ? ['ashby_board', confirmAshbyShell]
+      : host.endsWith('.myworkdayjobs.com') && isBlankShell(body, decodeEntities) ? ['workday_detail', confirmWorkdayShell]
+        : [];
+    if (live.code === 'insufficient_content' && confirm) {
       // Both responses share the original deadline and byte budget. No retries.
       const timeoutMs = (options?.timeoutMs ?? 15_000) - (Date.now() - started);
       const maxBytes = (options?.maxBytes ?? 1_000_000) - Buffer.byteLength(body);
-      if (timeoutMs <= 0 || maxBytes <= 0) throw failure(timeoutMs <= 0 ? 'timeout' : 'byte_limit', 'ashby_board');
+      if (timeoutMs <= 0 || maxBytes <= 0) throw failure(timeoutMs <= 0 ? 'timeout' : 'byte_limit', stage);
       try {
-        return await confirmAshbyShell(snapshot, { ...options, timeoutMs, maxBytes }, classifyLiveness, decodeEntities);
-      } catch (error) { throw stagedFailure(error, 'ashby_board'); }
+        return await confirm(snapshot, { ...options, timeoutMs, maxBytes }, classifyLiveness, decodeEntities);
+      } catch (error) { throw stagedFailure(error, stage); }
     }
     if (live.result === 'expired' || ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure();
   }
