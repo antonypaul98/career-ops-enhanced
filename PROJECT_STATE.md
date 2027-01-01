@@ -173,8 +173,11 @@ Every commit of these is on main, so they can be closed without losing work:
   that is listed again comes back.
 - Besides the boards it reads anyway, each scheduled scan reads up to 100 more boards that
   only saved jobs are on, the longest unchecked first. Switched-off sources are not contacted.
+- Saved Workday jobs are asked for one by one, by their own public record, up to 100 more
+  a run. One is marked only when the record is gone or withdrawn and the employer's careers
+  site still lists other jobs: a renamed site answers "not found" for everything.
 - Never marked: a job on an empty or unreachable board, on a board with a link of unknown
-  shape, or on a source that pages its results (Workday, iCIMS, SmartRecruiters, BambooHR,
+  shape, or on a source that pages its results (iCIMS, SmartRecruiters, BambooHR,
   Rippling). Greenhouse jobs on an employer's own site are checked only when a scan reads
   that employer. Rule: `lib/closed-openings.mjs`.
 - Tested with synthetic boards, and the inbox in a real browser. Live boards are unverified.
@@ -204,8 +207,8 @@ Every commit of these is on main, so they can be closed without losing work:
 4. After a first scheduled scan on the Mac, open Portals, see which well-known employers
    did not answer and fix or drop those rows. Then add the ones listed as left out.
 5. Confirm the list above on the Mac.
-6. Cover saved Workday jobs too: read the saved job's own public record, as scoring does,
-   and mark it only when that record says it is closed.
+6. SmartRecruiters' public record carries an `active` flag: use it to cover saved
+   SmartRecruiters jobs the same way as Workday.
 
 ## Rules that still hold
 

@@ -26,7 +26,7 @@ test('a job link is tied to its board, and a link of another shape to nothing', 
   assert.deepEqual(ids(`https://jobs.ashbyhq.com/Acme%20Labs/${uuid(2)}`), ['ashby', 'acme%20labs', uuid(2)]);
   for (const host of ['boards', 'job-boards', 'job-boards.eu']) assert.deepEqual(ids(`https://${host}.greenhouse.io/acme/jobs/42`), ['greenhouse', 'acme', '42']);
   assert.deepEqual(ids('https://acme.example/careers?gh_jid=42'), ['greenhouse', null, '42']);
-  for (const url of ['nonsense', 'https://jobs.lever.co/acme', 'https://job-boards.greenhouse.io/embed/job_app?token=42', 'https://jobs.lever.co.evil.example/acme/' + uuid(1), 'https://acme.wd1.myworkdayjobs.com/x/job/Austin/Engineer_R1']) assert.equal(ids(url), null, url);
+  for (const url of ['nonsense', 'https://jobs.lever.co/acme', 'https://job-boards.greenhouse.io/embed/job_app?token=42', 'https://jobs.lever.co.evil.example/acme/' + uuid(1), 'https://acme.wd1.myworkdayjobs.com/x/job/Austin/Engineer_R1/apply', 'https://acme.wd1.myworkdayjobs.com/x']) assert.equal(ids(url), null, url);
 });
 
 test('only a saved job missing from a complete, readable board is marked', () => {
@@ -63,6 +63,51 @@ test('boards not read in the run are taken in turn, the longest unchecked first'
   check.failed('lever', 'b');
   assert.deepEqual(names(3), ['c', 'a']);
   assert.deepEqual(Object.keys(check.result(NOW).state.boards).sort(), ['lever:a', 'lever:b'], 'a silent board waits its turn too');
+});
+
+test('a scheduled scan asks for each saved Workday job by its own record', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'closed-workday-'));
+  const wd = (tenant, id) => `https://${tenant}.wd1.myworkdayjobs.com/Careers/job/Austin-TX/Engineer_${id}`;
+  const urls = { open: wd('acme', 'R1'), gone: wd('acme', 'R2'), withdrawn: wd('acme', 'R3'), blocked: wd('acme', 'R4'), moved: wd('moved', 'R5'), empty: wd('empty', 'R6') };
+  try {
+    mkdirSync(path.join(root, 'data/cache/ats-companies'), { recursive: true });
+    writeFileSync(path.join(root, 'portals.yml'), 'title_filter:\n  positive: [engineer]\n');
+    for (const ats of ['workday', 'lever']) writeFileSync(path.join(root, `data/cache/ats-companies/${ats}.json`), '[]');
+    writeFileSync(path.join(root, 'data/pipeline.md'), `## Pendientes\n${Object.values(urls).map((url) => row(url)).join('\n')}\n`);
+    writeFileSync(path.join(root, 'stub.mjs'), `
+import { appendFileSync } from 'node:fs';
+globalThis.fetch = async (raw) => {
+  const url = new URL(raw);
+  appendFileSync(${JSON.stringify(path.join(root, 'calls.txt'))}, url.href + '\\n');
+  const tenant = url.hostname.split('.')[0];
+  if (url.pathname.endsWith('/jobs')) {
+    if (tenant === 'moved') return Response.json({}, { status: 404 });
+    return Response.json(tenant === 'empty' ? { total: 0, jobPostings: [] } : { total: 1, jobPostings: [{ title: 'Barista', externalPath: '/job/Austin-TX/Barista_R9', locationsText: 'Austin, TX', postedOn: 'Posted Today' }] });
+  }
+  const id = url.pathname.split('_').pop();
+  if (id === 'R1') return Response.json({ jobPostingInfo: { title: 'Engineer', canApply: true } });
+  if (id === 'R3') return Response.json({ errorCode: 'S22', httpStatus: 403 }, { status: 403 });
+  if (id === 'R4') return new Response('<html>Access denied</html>', { status: 403 });
+  return Response.json({ errorCode: 'S21', httpStatus: 404 }, { status: 404 });
+};`);
+    const sweep = (ats) => {
+      const out = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(root, 'stub.mjs')).href, path.join(ROOT, 'scan-ats-full.mjs'),
+        '--ats', ats, '--limit', '5', '--json', '--rotate', 'daily'], {
+        cwd: ROOT, encoding: 'utf8', timeout: 60_000,
+        env: { ...process.env, CAREER_OPS_ROOT: root, CAREER_OPS_PORTALS: path.join(root, 'portals.yml'), CAREER_OPS_TRACKER: '' },
+      });
+      assert.equal(out.status, 0, out.stderr);
+      return JSON.parse(out.stdout).savedJobs;
+    };
+    const calls = () => (existsSync(path.join(root, 'calls.txt')) ? readFileSync(path.join(root, 'calls.txt'), 'utf8') : '');
+    assert.deepEqual(sweep('lever'), { checked: 0, gone: 0 });
+    assert.doesNotMatch(calls(), /myworkdayjobs/, 'a source the user switched off is not contacted');
+
+    assert.deepEqual(sweep('workday'), { checked: 3, gone: 2 });
+    assert.deepEqual(Object.keys(loadClosedOpenings(path.join(root, 'data/closed-openings.json')).gone).sort(), [urls.gone, urls.withdrawn],
+      'a blocked request, a moved site and an empty site prove nothing');
+    assert.equal(calls().match(/acme\.\S+\/jobs$/gm).length, 1, 'a careers site is looked at once, not once per job');
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('a scheduled scan marks saved jobs that were taken down, and says so', () => {
