@@ -21,6 +21,7 @@ export function sourceFromUrl(url: string): AtsSource | null {
   if (domainIs("lever.co")) return "lever";
   if (domainIs("ashbyhq.com")) return "ashby";
   if (domainIs("myworkdayjobs.com") || domainIs("workday.com")) return "workday";
+  if (domainIs("icims.com")) return "icims";
   return null;
 }
 

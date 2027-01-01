@@ -279,3 +279,19 @@ const mkCtx = (pages) => ({
   if (job.location === '') pass('enrichDate leaves location empty when jobLocation is absent');
   else fail(`location: ${job.location}`);
 }
+// A bare country code would read as a US state (IN = Indiana, DE = Delaware).
+for (const [code, expected] of [['IN', 'Pune, MH, India'], ['DE', 'Pune, MH, Germany'], ['US', 'Pune, MH, United States'], ['CA', 'Pune, MH, Canada']]) {
+  const detail = `<script type="application/ld+json">{"@type":"JobPosting","jobLocation":{"address":{"addressLocality":"Pune","addressRegion":"MH","addressCountry":"${code}"}}}</script>`;
+  const job = { title: 'X', url: `${ORIGIN}/jobs/1234/x/job`, company: 'acmefreight', location: '' };
+  await icims.enrichDate(job, { fetchText: async () => detail });
+  if (job.location === expected) pass(`country code ${code} is spelled out`);
+  else fail(`country code ${code}: ${job.location}`);
+}
+// The posting names the employer; the directory only has a host name.
+for (const [name, expected] of [['Acme Freight &amp; Co', 'Acme Freight & Co'], ['UNAVAILABLE', 'careers-acmefreight'], ['', 'careers-acmefreight']]) {
+  const detail = `<script type="application/ld+json">{"@type":"JobPosting","hiringOrganization":{"name":"${name}"}}</script>`;
+  const job = { title: 'X', url: `${ORIGIN}/jobs/1234/x/job`, company: 'careers-acmefreight', location: 'US' };
+  await icims.enrichDate(job, { fetchText: async () => detail });
+  if (job.company === expected) pass(`employer name "${name}" -> "${expected}"`);
+  else fail(`employer name "${name}": ${job.company}`);
+}

@@ -6,13 +6,14 @@
 
 export type EmploymentKind = "c2c" | "full_time" | "unknown";
 
-export type AtsSource = "greenhouse" | "lever" | "ashby" | "workday";
-export const ATS_SOURCES: AtsSource[] = ["greenhouse", "lever", "ashby", "workday"];
+export type AtsSource = "greenhouse" | "lever" | "ashby" | "workday" | "icims";
+export const ATS_SOURCES: AtsSource[] = ["greenhouse", "lever", "ashby", "workday", "icims"];
 export const ATS_LABEL: Record<AtsSource, string> = {
   greenhouse: "Greenhouse",
   lever: "Lever",
   ashby: "Ashby",
   workday: "Workday",
+  icims: "iCIMS",
 };
 
 /** The full UI filter state. The keyword/location lists mirror scan.mjs's

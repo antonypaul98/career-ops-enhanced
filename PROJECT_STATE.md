@@ -35,13 +35,26 @@ Every commit of these is on main, so they can be closed without losing work:
   re-read the first N names of an alphabetical list.
 - A run stopped at the 25-minute limit saves its roles and its place, and is
   reported as stopped. Before, its roles were lost and it showed as a success.
-- Explore is unchanged: it already samples companies at random.
+- Explore does not rotate: it already samples companies at random.
 - Tested with synthetic directories only. Live boards and the Mac are unverified.
+
+## iCIMS
+
+- Explore and scheduled scans now offer iCIMS (about 10,100 employer boards in the
+  same public directory as the other sources). It is on for new searches. Searches
+  and scans saved earlier keep their own source list: edit one and tick iCIMS.
+- iCIMS roles show the employer's name from the posting, and can be scored: the
+  public link is an empty frame, so scoring reads the inner page.
+- US-only no longer drops "New Mexico", and a foreign country code in a posting
+  (India "IN", Germany "DE") is no longer read as Indiana or Delaware.
+- Not checked live: the build environment cannot reach `*.icims.com`, so neither
+  the page shape nor each employer's robots.txt was read there. The parser rests on
+  the live checks recorded in `providers/icims.mjs`.
 
 ## Next
 
-1. Offer iCIMS, which the sweep already supports, in Explore and schedules. Then
-   BambooHR, also supported by the sweep.
+1. Offer BambooHR, which the sweep already supports, after checking its US yield
+   and that its roles can be scored from the dashboard.
 2. Widen the sweep one source at a time where a lawful public company list exists.
 3. `/api/version` reports the checkout's commit, not the running build, so it can
    name a version that is not being served. Report the build's own commit.

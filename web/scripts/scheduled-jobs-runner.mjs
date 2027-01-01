@@ -119,7 +119,7 @@ export function buildScanCommand(job) {
 
   const ats = Array.isArray(filters.ats) && filters.ats.length
     ? filters.ats.join(",")
-    : "greenhouse,lever,ashby,workday";
+    : "greenhouse,lever,ashby,workday,icims";
   const limit = numericFilter(filters.limitPerAts, 150, 50, 500);
   return {
     script: "scan-ats-full.mjs",
