@@ -35,6 +35,9 @@ Every commit of these is on main, so they can be closed without losing work:
   re-read the first N names of an alphabetical list.
 - A run stopped at the 25-minute limit saves its roles and its place, and is
   reported as stopped. Before, its roles were lost and it showed as a success.
+- A scheduled scan of `portals.yml` that could read none of its employers, or had none
+  to read, is now reported as failed. Before, an outage showed as "0 matching roles".
+  When only some fail, the message counts them and names up to five.
 - Explore does not rotate: it already samples companies at random.
 - Tested with synthetic directories only. Live boards and the Mac are unverified.
 
@@ -111,8 +114,8 @@ Every commit of these is on main, so they can be closed without losing work:
 2. Widen the sweep one source at a time where a lawful public company list exists.
 3. `/api/version` reports the checkout's commit, not the running build, so it can
    name a version that is not being served. Report the build's own commit.
-4. A `portals` scan whose every board failed is still recorded as a success
-   (`scanCoverage` in `web/scripts/scheduled-jobs-runner.mjs` only checks the full sweep).
+4. Show source health in the dashboard: `scan.mjs` already keeps each employer's last
+   results in `data/portal-health.tsv`, but no page reads it.
 5. No public company list exists for SmartRecruiters, Workable, Jobvite, Rippling,
    Oracle or SuccessFactors in the directory used now (404 on 2027-01-01).
    Reviewed employers on these need their own entry type in

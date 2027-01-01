@@ -149,13 +149,32 @@ function rotationNote(rotation) {
   return places.length ? ` Next scan starts at company: ${places.join(", ")}.` : "";
 }
 
+const firstNames = (names) => names.slice(0, 5).join(", ") + (names.length > 5 ? ` and ${names.length - 5} more` : "");
+
 /** Which reviewed US employers stopped answering, so a dead board is noticed. */
 function employersNote(employers) {
   const checked = Number(employers?.checked) || 0;
   if (!checked) return "";
   const silent = Array.isArray(employers.noAnswer) ? employers.noAnswer : [];
-  const names = silent.slice(0, 5).join(", ") + (silent.length > 5 ? ` and ${silent.length - 5} more` : "");
-  return ` Checked ${checked} well-known US employers${silent.length ? `; no answer from ${names}` : ""}.`;
+  return ` Checked ${checked} well-known US employers${silent.length ? `; no answer from ${firstNames(silent)}` : ""}.`;
+}
+
+/** The portals scanner prints its counts as text and exits 0 even when offline. */
+function portalsCoverage(stdout) {
+  const count = (label) => Number(stdout.match(new RegExp(`^${label}:\\s*(\\d+)`, "m"))?.[1]) || 0;
+  if (/^Companies scanned:/m.test(stdout) && count("Companies scanned") + count("Job boards scanned") === 0) {
+    return { failure: "No employer in portals.yml could be scanned. Turn on at least one with a supported careers page.", note: "" };
+  }
+  const [, silent, total, names] = stdout.match(/^Did not answer:\s*(\d+) of (\d+) \((.*)\)\r?$/m) || [];
+  if (silent && Number(silent) >= Number(total)) {
+    return { failure: `None of the ${total} employers in portals.yml could be read. Check the network connection, then their careers links.`, note: "" };
+  }
+  const left = count("Filtered by US/eligibility");
+  return {
+    failure: null,
+    note: (silent ? ` ${silent} of ${total} employers did not answer: ${firstNames(names.split("; "))}.` : "")
+      + (left ? ` ${left} left out by the US-only and eligibility choices.` : ""),
+  };
 }
 
 /**
@@ -165,10 +184,7 @@ function employersNote(employers) {
  * @returns {{ failure: string | null, note: string }}
  */
 export function scanCoverage(engine, stdout) {
-  if (engine !== "full") {
-    const left = Number(stdout.match(/Filtered by US\/eligibility:\s*(\d+)/i)?.[1]) || 0;
-    return { failure: null, note: left ? ` ${left} left out by the US-only and eligibility choices.` : "" };
-  }
+  if (engine !== "full") return portalsCoverage(stdout);
   let result;
   try { result = JSON.parse(stdout); } catch { return { failure: null, note: "" }; }
   const scanned = Number(result?.companiesScanned) || 0;
