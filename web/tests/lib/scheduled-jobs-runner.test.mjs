@@ -542,3 +542,20 @@ test("a scan that reached no job board is a failure, not an empty success", () =
     assert.equal(calls, 1);
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
+
+test("scheduled sweeps receive the location and eligibility controls shown in the form", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "career-ops-qualification-"));
+  const seen = (filters) => {
+    let overlay = "";
+    executeJob(temp, { id: "11111111-1111-4111-8111-111111111111", engine: "full", filters }, {
+      spawnFn: (_bin, _args, options) => { overlay = fs.readFileSync(options.env.CAREER_OPS_PORTALS, "utf8"); return { status: 0, stdout: "{}" }; },
+    });
+    return overlay;
+  };
+  try {
+    fs.writeFileSync(path.join(temp, "portals.yml"), "title_filter:\n  positive: [engineer]\n");
+    assert.match(seen({}), /qualification_filter:\n {2}us_only: true\n {2}employment_types: \[\]\n/);
+    assert.match(seen({ usOnly: false, employmentTypes: ["full_time"], requireSponsorship: true }),
+      /us_only: false\n {2}employment_types:\n {4}- full_time\n {2}require_sponsorship: true\n {2}no_clearance: false/);
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+});

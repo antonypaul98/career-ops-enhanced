@@ -191,6 +191,15 @@ function writeJobPortals(root, job) {
     always_allow: Array.isArray(filters.alwaysAllow) ? filters.alwaysAllow : [],
   };
 
+  // The schedule form shows these controls with Explore's defaults, so a job
+  // saved before they existed means the defaults, not "no filter".
+  base.qualification_filter = {
+    us_only: filters.usOnly !== false,
+    employment_types: Array.isArray(filters.employmentTypes) ? filters.employmentTypes : [],
+    require_sponsorship: filters.requireSponsorship === true,
+    no_clearance: filters.noClearance === true,
+  };
+
   const tempDir = path.join(root, "data", "tmp");
   fs.mkdirSync(tempDir, { recursive: true });
   const tempPath = path.join(tempDir, `scheduled-${job.id}-${randomUUID()}.yml`);
