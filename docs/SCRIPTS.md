@@ -797,6 +797,7 @@ node scan-ats-full.mjs --ats greenhouse,workday # subset of sources
 node scan-ats-full.mjs --history-seeds          # also scan boards found in local history
 node scan-ats-full.mjs --history-seeds --ats successfactors # history-derived SF boards only
 node scan-ats-full.mjs --limit 200             # max companies per ATS
+node scan-ats-full.mjs --limit 200 --rotate daily # next 200 companies per ATS on each run
 node scan-ats-full.mjs --dry-run               # preview without writing
 node scan-ats-full.mjs --liveness              # Playwright-verify matches first
 node scan-ats-full.mjs --include-blacklisted   # audit blacklist matches instead of skipping
