@@ -1,5 +1,8 @@
 import { Radar } from "lucide-react";
 import { PortalsView } from "@/components/portals-view";
+import { SourceHealth } from "@/components/source-health";
+import { careerOpsRoot } from "@/lib/career-ops";
+import { readSourceHealth } from "@/lib/source-health.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +21,8 @@ export default function PortalsPage() {
         Backed by <code className="text-muted">portals.yml</code> — edit it directly or ask the assistant.
       </p>
       <div className="mt-6">
+        <SourceHealth health={readSourceHealth(careerOpsRoot())} />
+        <h2 className="mb-3 text-base font-semibold text-foreground">Check your portals.yml employers now</h2>
         <PortalsView />
       </div>
     </div>

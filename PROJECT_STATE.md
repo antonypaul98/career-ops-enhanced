@@ -122,6 +122,17 @@ Every commit of these is on main, so they can be closed without losing work:
   separate opt-in `location_filter.require_us_evidence` keeps its stricter rule.
 - Tested with synthetic boards only.
 
+## Source health
+
+- The Portals page now shows, without contacting any board, what past scans recorded:
+  per source when it last answered, companies read and not read, jobs seen and roles
+  matched; and by name each well-known US employer and each `portals.yml` employer that
+  did not answer, for how many scans in a row, and when it last did.
+- The full sweep writes this to `data/source-health.json` (counts only) after each saved
+  run, including one stopped at its time limit. Explore previews record nothing.
+  `portals.yml` employers come from the existing `data/portal-health.tsv`.
+- It starts empty and fills in from the next scheduled scan. Tested with synthetic data.
+
 ## Next
 
 1. From a machine that can reach it, read `https://<employer>.bamboohr.com/robots.txt`
@@ -130,17 +141,15 @@ Every commit of these is on main, so they can be closed without losing work:
 2. Widen the sweep one source at a time where a lawful public company list exists.
 3. `/api/version` reports the checkout's commit, not the running build, so it can
    name a version that is not being served. Report the build's own commit.
-4. Show source health in the dashboard: `scan.mjs` already keeps each employer's last
-   results in `data/portal-health.tsv`, but no page reads it.
-5. Add Oracle Recruiting the same way (`dataset: null` in `SOURCES`, rows in
+4. Add Oracle Recruiting the same way (`dataset: null` in `SOURCES`, rows in
    `data-static/us-employers.json`). Public job links found on 2027-01-01: JPMorgan
    `jpmc.fa.oraclecloud.com` CX_1001, Oracle `eeho.fa.us2.oraclecloud.com` jobsearch, Ford
    `efds.fa.em5.oraclecloud.com` CX_1, Macy's `ebwh.fa.us2.oraclecloud.com` CX_1001. Read
    each robots.txt first, or leave it unticked. Workable, Jobvite, Rippling and
    SuccessFactors have no public list either (404 on 2027-01-01).
-6. After a first scheduled scan on the Mac, read which well-known employers did not
-   answer and fix or drop those rows. Then add the ones listed as left out.
-7. Confirm the list above on the Mac.
+5. After a first scheduled scan on the Mac, open Portals, see which well-known employers
+   did not answer and fix or drop those rows. Then add the ones listed as left out.
+6. Confirm the list above on the Mac.
 
 ## Rules that still hold
 

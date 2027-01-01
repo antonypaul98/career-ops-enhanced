@@ -75,6 +75,7 @@ import { loadHistoryAtsSeeds } from './history-ats-seeds.mjs';
 import { loadProviders } from './providers/_registry.mjs';
 import { employmentVerdict, sponsorshipVerdict, clearanceVerdict, matchesQualificationFilter } from './lib/explore-qualifier.mjs';
 import { boardId, loadReviewedEmployers, reviewedEntries } from './lib/reviewed-employers.mjs';
+import { saveSourceHealth } from './lib/source-health.mjs';
 import { ROTATION_SCOPE_RE, advanceRotation, boardAnswered, loadRotation, planRotation, saveRotation } from './lib/scan-rotation.mjs';
 
 export { matchesQualificationFilter }; // scan.mjs applies the same filter
@@ -129,6 +130,7 @@ const CHECKPOINT_PATH = path.join(DATA_ROOT, 'data/cache/ats-full-checkpoint.jso
 const CHECKPOINT_EVERY = 500;
 const DEAD_BOARDS_PATH = path.join(DATA_ROOT, 'data/dead-boards.tsv');
 const ROTATION_PATH = path.join(DATA_ROOT, 'data/scan-rotation.json');
+const SOURCE_HEALTH_PATH = path.join(DATA_ROOT, 'data/source-health.json');
 
 export function loadCheckpoint(file = CHECKPOINT_PATH) {
   if (!existsSync(file)) return null;
@@ -1122,6 +1124,15 @@ async function main() {
   const useCheckpoint = !opts.dryRun && !opts.rotate;
   const savedRotation = opts.rotate ? loadRotation(ROTATION_PATH, opts.rotate) : {};
   const rotation = {};
+  // Updated as each board finishes, so a stopped run reports what it reached.
+  const health = {};
+  const recordHealth = (offers) => {
+    if (opts.dryRun) return;
+    for (const [source, seen] of Object.entries(health)) seen.matched = offers.filter((o) => o.source === `${source}-full`).length;
+    try { saveSourceHealth(SOURCE_HEALTH_PATH, health); } catch (err) {
+      console.error(`⚠️  Could not save source health: ${err.message}`);
+    }
+  };
   let currentRotation = null; // position of the source still in progress
   let stopping = false;
   let finalizing = false;
@@ -1168,6 +1179,7 @@ async function main() {
           const reached = { ...rotation, ...currentRotation?.() };
           if (kept.length) { await persistOffers(kept); saved = true; }
           saveRotation(ROTATION_PATH, opts.rotate, reached);
+          recordHealth(kept);
         }
         const partial = kept.map((o) => ({
           company: o.company,
@@ -1344,6 +1356,8 @@ async function main() {
     // call returns to checkpoint where it actually stopped (#2283).
     let lastDone = 0;
     let lastResumeAt = 0;
+    const seen = health[name] = { read: 0, failed: 0, jobs: 0, employers: new Map(), reviewed: (allReviewed[name] || []).map((row) => row.name) };
+    const pinnedEntries = new Set(pinned);
     const truncated = [];
     const unanswered = new Set();
     const retired = new Set();
@@ -1355,6 +1369,7 @@ async function main() {
       const deadBoard = boardKey(entry);
       if (shouldSkipDeadBoard(deadBoards, name, deadBoard)) {
         deadBoardsSkipped++;
+        if (pinnedEntries.has(entry)) seen.employers.set(entry.name, null);
         if (idx < pinned.length) employersSilent.add(entry.name);
         else retired.add(idx - pinned.length);
         return;
@@ -1363,7 +1378,7 @@ async function main() {
         // The whole per-company unit — fetch AND processJobs (which may issue
         // per-job detail-page requests via provider.enrichDate) — runs inside
         // one watchdog, so enrichment latency can't blow past COMPANY_TIMEOUT_MS.
-        await withTimeout((async () => {
+        const listed = await withTimeout((async () => {
           const jobs = await source.provider.fetch(entry, ctx);
           recordBoardResult(deadBoards, name, deadBoard, 200);
           if (source.emptyIsNoAnswer && !jobs.length && idx < pinned.length) employersSilent.add(entry.name);
@@ -1379,11 +1394,17 @@ async function main() {
           }
           if (jobs.workdayNoDateSkip) { noDateSkipCompanies++; noDateSkipJobs += jobs.length; }
           await processJobs(jobs, name, source.provider, entry.slug ?? entry.name);
+          return jobs.length;
         })(), COMPANY_TIMEOUT_MS, `${name}/${entry.name}`);
+        const answered = listed > 0 || !source.emptyIsNoAnswer;
+        if (answered) { seen.read++; seen.jobs += listed; } else seen.failed++;
+        if (pinnedEntries.has(entry)) seen.employers.set(entry.name, answered ? listed : null);
       } catch (err) {
         // Mostly defunct boards in the public dataset — expected noise, so the
         // default stays quiet; --verbose surfaces per-board failures.
         errors++;
+        seen.failed++;
+        if (pinnedEntries.has(entry)) seen.employers.set(entry.name, null);
         if (idx < pinned.length) employersSilent.add(entry.name);
         else if (!boardAnswered(err)) unanswered.add(idx - pinned.length);
         recordBoardResult(deadBoards, name, deadBoard, err?.status);
@@ -1621,6 +1642,7 @@ async function main() {
   // Only after the matches are on disk: a failed save must leave the position
   // where it was, so the same companies are visited again.
   if (opts.rotate && !opts.dryRun) saveRotation(ROTATION_PATH, opts.rotate, rotation);
+  recordHealth(offers);
 
   // Sweep completed — the checkpoint's job is done. A run the breaker stopped
   // did NOT complete: deleting here would destroy the resume point the outage
