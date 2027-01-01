@@ -21,6 +21,16 @@ test("USA-only accepts explicit states, DC, and US remote, not ambiguous remote"
   }
 });
 
+test("USA-only keeps bare US cities and never reads a foreign country code as a state", { skip: !hasWeb }, () => {
+  const expected = {
+    us: ["San Francisco", "NYC", "Seattle", "Remote - Chicago", "Washington, D.C.", "Spokane, Washington", "Paris, TX", "Dublin, CA", "Vancouver, Washington",
+      "New London, CT", "Indianapolis, IN", "Wilmington, DE", "Ontario, CA", "San Francisco, CA | London", "Austin, TX; Bengaluru, IN", "Toronto, San Francisco, CA"],
+    non_us: ["Bengaluru, IN", "Pune, Maharashtra, IN", "Berlin, DE", "Toronto, CA", "Vancouver, CA", "Waterloo, ON, CA", "Bogotá, CO", "Boston, GB", "London", "San Jose, Costa Rica"],
+    unknown: ["San Jose", "Portland", "Cambridge", "Birmingham", "Remote - North America"],
+  };
+  for (const [verdict, places] of Object.entries(expected)) for (const loc of places) assert.equal(usLocationVerdict(loc), verdict, loc);
+});
+
 test("explicit C2C is distinct from W2-only, 1099, unspecified contract, and negated C2C", () => {
   assert.equal(employmentVerdict({ title:"Data Engineer - C2C", description:"Corp to corp engagement" }), "c2c");
   assert.equal(employmentVerdict({ title:"Data Engineer", description:"C2C accepted. Remote in USA." }), "c2c");

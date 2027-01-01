@@ -156,7 +156,10 @@ function rotationNote(rotation) {
  * @returns {{ failure: string | null, note: string }}
  */
 export function scanCoverage(engine, stdout) {
-  if (engine !== "full") return { failure: null, note: "" };
+  if (engine !== "full") {
+    const left = Number(stdout.match(/Filtered by US\/eligibility:\s*(\d+)/i)?.[1]) || 0;
+    return { failure: null, note: left ? ` ${left} left out by the US-only and eligibility choices.` : "" };
+  }
   let result;
   try { result = JSON.parse(stdout); } catch { return { failure: null, note: "" }; }
   const scanned = Number(result?.companiesScanned) || 0;

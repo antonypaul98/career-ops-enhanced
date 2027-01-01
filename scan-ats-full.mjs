@@ -70,9 +70,10 @@ import { getCareerOpsRoot } from './path-resolver.mjs';
 import { KNOWN_ATS_VENDORS } from './ats-vendor.mjs';
 import { loadHistoryAtsSeeds } from './history-ats-seeds.mjs';
 import { loadProviders } from './providers/_registry.mjs';
-import { employmentVerdict, sponsorshipVerdict, clearanceVerdict } from './lib/explore-qualifier.mjs';
-import { matchesExploreQualifications } from './lib/offer-qualification.mjs';
+import { employmentVerdict, sponsorshipVerdict, clearanceVerdict, matchesQualificationFilter } from './lib/explore-qualifier.mjs';
 import { ROTATION_SCOPE_RE, advanceRotation, boardAnswered, loadRotation, planRotation, saveRotation } from './lib/scan-rotation.mjs';
+
+export { matchesQualificationFilter }; // scan.mjs applies the same filter
 
 // ── Config ──────────────────────────────────────────────────────────
 
@@ -608,21 +609,6 @@ export function sampleCompanies(list, limit, shuffle = false) {
 
 /** One stderr JSON line per kept offer in `--json` mode so Explore can paint
  *  cards while the walk continues. Stdout stays the single summary object (#1199). */
-/**
- * Optional portals.yml `qualification_filter`, the same rules Explore applies:
- * { us_only, employment_types, require_sponsorship, no_clearance }.
- */
-export function matchesQualificationFilter(job, filter) {
-  if (!filter || typeof filter !== 'object') return true;
-  return matchesExploreQualifications({ location: job.location, employmentType: employmentVerdict(job),
-    sponsorship: sponsorshipVerdict(job), clearance: clearanceVerdict(job) }, {
-    usOnly: filter.us_only === true,
-    employmentTypes: Array.isArray(filter.employment_types) ? filter.employment_types : [],
-    requireSponsorship: filter.require_sponsorship === true,
-    noClearance: filter.no_clearance === true,
-  });
-}
-
 export function formatLiveOfferLine(job, source) {
   let postedAt = null;
   if (job?.postedAt) {

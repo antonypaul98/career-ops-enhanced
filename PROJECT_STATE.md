@@ -68,6 +68,16 @@ Every commit of these is on main, so they can be closed without losing work:
   `jobOpeningStatus` is assumed; if it is wrong, BambooHR roles are dropped or
   refused, never wrongly kept.
 
+## US-only
+
+- US-only dropped roles whose board prints only "San Francisco", "Seattle", "NYC" or
+  "Washington, D.C.", and kept "Bengaluru, IN", "Berlin, DE" and "Toronto, CA" as
+  Indiana, Delaware and California. Both are fixed in Explore and scheduled scans.
+  Ambiguous names alone (San Jose, Portland, Cambridge) still count as unknown.
+- The `portals` scan engine now applies the saved US-only, employment, sponsorship and
+  clearance choices, and its result says how many roles they left out.
+- Tested with synthetic boards only.
+
 ## Next
 
 1. From a machine that can reach it, read `https://<employer>.bamboohr.com/robots.txt`
@@ -76,8 +86,15 @@ Every commit of these is on main, so they can be closed without losing work:
 2. Widen the sweep one source at a time where a lawful public company list exists.
 3. `/api/version` reports the checkout's commit, not the running build, so it can
    name a version that is not being served. Report the build's own commit.
-4. Apply the #98 filters to the `portals` scan engine.
-5. Confirm the list above on the Mac.
+4. Workday shows some roles as "2 Locations", which US-only drops in every scan even
+   when the link names a US city. `locationHintFromUrl` in `scan.mjs` already reads
+   that; use it in `matchesQualificationFilter` and in Explore's second check.
+5. A `portals` scan whose every board failed is still recorded as a success
+   (`scanCoverage` in `web/scripts/scheduled-jobs-runner.mjs` only checks the full sweep).
+6. No public company list exists for SmartRecruiters, Workable, Jobvite, Rippling,
+   Oracle or SuccessFactors in the directory used now (404 on 2027-01-01).
+   Add reviewed employers for these to `templates/portals.example.yml` instead.
+7. Confirm the list above on the Mac.
 
 ## Rules that still hold
 

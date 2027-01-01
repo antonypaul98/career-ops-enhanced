@@ -11,10 +11,40 @@ const STATES = [
   "virginia","washington","west virginia","wisconsin","wyoming","district of columbia",
 ];
 const CODES = "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(" ");
-const NON_US = /\b(?:canada|united kingdom|england|scotland|wales|ireland|india|germany|france|spain|italy|portugal|netherlands|poland|sweden|norway|denmark|finland|switzerland|austria|belgium|ukraine|romania|brazil|mexico|colombia|argentina|australia|new zealand|singapore|japan|china|pakistan|philippines|south africa|united arab emirates|uae|vietnam|malaysia|indonesia|nigeria|kenya|israel|turkey|türkiye|europe|emea|apac|latam)\b|\bU\.?K\.?\b/i;
+const NON_US = /\b(?:canada|united kingdom|england|scotland|wales|ireland|india|germany|france|spain|italy|portugal|netherlands|poland|sweden|norway|denmark|finland|switzerland|austria|belgium|ukraine|romania|brazil|mexico|colombia|argentina|australia|new zealand|singapore|japan|china|pakistan|philippines|south africa|costa rica|united arab emirates|uae|vietnam|malaysia|indonesia|nigeria|kenya|israel|turkey|türkiye|europe|emea|apac|latam)\b|\bU\.?K\.?\b|,\s*GB\b/i;
+// Boards often print a city alone. Only names that plainly mean the US city are
+// listed: San Jose, Portland, Cambridge or Birmingham stay "unknown" on their own.
+const US_CITY_RE = /\b(?:san francisco|bay area|silicon valley|palo alto|mountain view|menlo park|sunnyvale|redwood city|san mateo|cupertino|los angeles|santa monica|culver city|el segundo|san diego|sacramento|seattle|bellevue|redmond|nyc|brooklyn|manhattan|jersey city|boston|chicago|austin|dallas|houston|denver|boulder|atlanta|miami|tampa|orlando|philadelphia|pittsburgh|phoenix|scottsdale|salt lake city|las vegas|minneapolis|detroit|ann arbor|nashville|raleigh|charlotte|baltimore|indianapolis|cincinnati|cleveland|milwaukee|kansas city|st\.? louis|washington,?\s+d\.?c)\b|,\s*washington\b/i;
+// A two-letter ending can be a country or province: "Bengaluru, IN" is not Indiana,
+// "Berlin, DE" is not Delaware, "Toronto, CA" is not California.
+const FOREIGN_CITY_RE = /(?<!\p{L})(?:bengaluru|bangalore|hyderabad|mumbai|pune|chennai|gurgaon|gurugram|noida|new delhi|kolkata|ahmedabad|toronto|montr[eé]al|ottawa|calgary|munich|münchen|frankfurt|cologne|stuttgart|d[uü]sseldorf|z[uü]rich|barcelona|stockholm|copenhagen|helsinki|budapest|bucharest|krak[oó]w|tel aviv|bogot[aá]|medell[ií]n|buenos aires|s[aã]o paulo|sydney|tokyo|seoul|shanghai|beijing|shenzhen|hong kong|taipei|bangkok|jakarta|kuala lumpur|dubai|nairobi)(?!\p{L})/iu;
+const CANADA_RE = /,\s*(?:ON|BC|AB|QC|MB|SK|NS|NB)\b/;
+// Real US towns share these names (Paris, TX; Dublin, OH; Vancouver, WA), so a US
+// state after the name wins, except the code of the city's own country.
+const TWIN_CITY_RE = /(?<!\p{L})(london|paris|dublin|berlin|hamburg|vancouver|amsterdam|madrid|lisbon|warsaw|milan|vienna|brussels|delhi)(?!\p{L})(?:,?\s+([\p{L} ]+))?/giu;
+const TWIN_OWN_CODE = { berlin: "DE", hamburg: "DE", vancouver: "CA", delhi: "IN" };
 const COUNTRY_US = /\b(?:united states(?: of america)?|u\.?s\.?a\.?|u\.?s\.?)\b/i;
 const STATES_RE = new RegExp("\\b(?:"+STATES.filter(s=>s!=="washington").filter(s=>s!=="georgia").join("|").replaceAll(" ","\\s+")+")\\b","i");
 const STATE_CODES_RE = new RegExp(",\\s*(?:"+CODES.join("|")+")(?![A-Za-z])(?:\\b|$)","i");
+
+const STATE_START_RE = new RegExp("^(?:"+STATES.join("|").replaceAll(" ","\\s+")+")\\b","i");
+
+function namesForeignCity(place) {
+  if (FOREIGN_CITY_RE.test(place) || CANADA_RE.test(place)) return true;
+  return [...place.matchAll(TWIN_CITY_RE)].some(([, city, next = ""]) => {
+    const code = next.trim().toUpperCase();
+    return !STATE_START_RE.test(next) && (!CODES.includes(code) || TWIN_OWN_CODE[city.toLowerCase()] === code);
+  });
+}
+
+// One place from a list such as "San Francisco, CA | London".
+function placeVerdict(place) {
+  const named = COUNTRY_US.test(place) || STATES_RE.test(place) || US_CITY_RE.test(place) ||
+    /\bWashington\s+State\b/i.test(place) || /\b(?:Atlanta|Savannah),?\s+Georgia\b/i.test(place);
+  if (named) return "us";
+  if (namesForeignCity(place)) return "non_us";
+  return STATE_CODES_RE.test(place) ? "us" : "unknown";
+}
 
 export function usLocationVerdict(location) {
   if (typeof location !== "string" || !location.trim()) return "unknown";
@@ -22,9 +52,10 @@ export function usLocationVerdict(location) {
   // Global or cross-border roles are not exclusively US, even if US is listed.
   // "New Mexico" is a US state, not Mexico (same exception as scan.mjs).
   if (NON_US.test(s.replace(/\bnew\s+mexico\b/gi, "")) || /\b(?:worldwide|global|anywhere|international)\b/i.test(s)) return "non_us";
-  if (COUNTRY_US.test(s) || /\bWashington\s+State\b/i.test(s) ||
-      STATES_RE.test(s) || STATE_CODES_RE.test(s) ||
-      /\b(?:Atlanta|Savannah),?\s+Georgia\b/i.test(s)) return "us";
+  const places = s.split(/[;|/•\n]|\s(?:or|and)\s|\s&\s/i).map(placeVerdict);
+  // A role open in a US city is a US role even when a foreign office is listed too.
+  if (places.includes("us")) return "us";
+  if (places.includes("non_us")) return "non_us";
   // Remote without an explicit US country/state is NOT US evidence.
   return "unknown";
 }
