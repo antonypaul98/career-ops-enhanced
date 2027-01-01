@@ -3789,6 +3789,9 @@ async function main() {
   const errors = [...resolveErrors];
   const emptyTargets = [];
   const unverifiedZeroTargets = [];
+  // Every target that gave no usable answer, whether the provider threw or
+  // swallowed the failure into an empty list. Keyed by id: names can repeat.
+  const unansweredTargets = new Map();
 
   // Arm the failure-path row (#2643) now that the sweep is about to start and
   // every counter it reads is in scope. new_added is hardcoded 0 on a failed
@@ -3866,6 +3869,7 @@ async function main() {
         throw new Error(`${provider.id}: fetch() did not return an array`);
       }
       totalFound += jobs.length;
+      if (jobs.length === 0 && emptyTargetStatus(observation) !== 'empty') unansweredTargets.set(company._targetId, company.name);
       if (!company._isBoard && jobs.length === 0) {
         if (emptyTargetStatus(observation) === 'empty') emptyTargets.push(company.name);
         else unverifiedZeroTargets.push(company.name);
@@ -4029,6 +4033,7 @@ async function main() {
         });
       }
     } catch (err) {
+      unansweredTargets.set(company._targetId, company.name);
       errors.push({
         company: company.name,
         error: err.message,
@@ -4139,6 +4144,12 @@ async function main() {
   const summaryBoards = targets.filter(t => t._isBoard).length;
   console.log(`Companies scanned:     ${summaryCompanies}`);
   if (summaryBoards > 0) console.log(`Job boards scanned:    ${summaryBoards}`);
+  // Read by web/scripts/scheduled-jobs-runner.mjs, which has only this text to
+  // tell an outage from a quiet day.
+  if (unansweredTargets.size > 0) {
+    const names = [...unansweredTargets.values()].map(name => name.replace(/[\s;]+/g, ' ').trim()).join('; ');
+    console.log(`Did not answer:        ${unansweredTargets.size} of ${targets.length} (${names})`);
+  }
   console.log(`Total jobs found:      ${totalFound}`);
   if (config.title_filter || totalFilteredTitle > 0) {
     console.log(`Filtered by title:     ${totalFilteredTitle} removed`);
