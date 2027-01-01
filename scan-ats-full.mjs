@@ -78,6 +78,7 @@ import { loadProviders } from './providers/_registry.mjs';
 import { employmentVerdict, sponsorshipVerdict, clearanceVerdict, matchesQualificationFilter } from './lib/explore-qualifier.mjs';
 import { boardId, loadReviewedEmployers, reviewedEntries } from './lib/reviewed-employers.mjs';
 import { saveSourceHealth } from './lib/source-health.mjs';
+import { createClosedCheck, loadClosedOpenings, pendingOpenings, saveClosedOpenings } from './lib/closed-openings.mjs';
 import { ROTATION_SCOPE_RE, advanceRotation, boardAnswered, loadRotation, planRotation, saveRotation } from './lib/scan-rotation.mjs';
 
 export { matchesQualificationFilter }; // scan.mjs applies the same filter
@@ -133,6 +134,10 @@ const CHECKPOINT_EVERY = 500;
 const DEAD_BOARDS_PATH = path.join(DATA_ROOT, 'data/dead-boards.tsv');
 const ROTATION_PATH = path.join(DATA_ROOT, 'data/scan-rotation.json');
 const SOURCE_HEALTH_PATH = path.join(DATA_ROOT, 'data/source-health.json');
+const CLOSED_OPENINGS_PATH = path.join(DATA_ROOT, 'data/closed-openings.json');
+// Boards read only to see whether their saved jobs are still listed. Small enough to
+// add about a minute; the longest unchecked go first, so the rest follow next time.
+const RECHECK_BOARDS_PER_RUN = 100;
 
 export function loadCheckpoint(file = CHECKPOINT_PATH) {
   if (!existsSync(file)) return null;
@@ -1164,6 +1169,19 @@ async function main() {
       console.error(`⚠️  Could not save source health: ${err.message}`);
     }
   };
+  // Saved inbox jobs, compared with each complete board this run reads anyway.
+  let savedJobs = [];
+  if (!opts.dryRun) try { savedJobs = pendingOpenings(readFileSync(PIPELINE_PATH, 'utf-8')); } catch { /* no inbox yet */ }
+  const closedCheck = createClosedCheck(savedJobs, loadClosedOpenings(CLOSED_OPENINGS_PATH));
+  const recordClosed = () => {
+    if (!savedJobs.length) return null;
+    const { checked, newlyGone, state } = closedCheck.result(new Date().toISOString());
+    try { saveClosedOpenings(CLOSED_OPENINGS_PATH, state); } catch (err) {
+      console.error(`⚠️  Could not save which jobs are no longer listed: ${err.message}`);
+      return null;
+    }
+    return { checked, gone: newlyGone };
+  };
   let currentRotation = null; // position of the source still in progress
   let stopping = false;
   let finalizing = false;
@@ -1218,6 +1236,7 @@ async function main() {
           if (kept.length) { await persistOffers(kept); saved = true; }
           saveRotation(ROTATION_PATH, opts.rotate, reached);
           recordHealth(kept);
+          recordClosed();
         }
         const partial = kept.map((o) => ({
           company: o.company,
@@ -1419,6 +1438,7 @@ async function main() {
         const listed = await withTimeout((async () => {
           const jobs = await source.provider.fetch(entry, ctx);
           recordBoardResult(deadBoards, name, deadBoard, 200);
+          closedCheck.read(name, entry.slug ?? entry.name, entry.name, jobs);
           if (source.emptyIsNoAnswer && !jobs.length && idx < pinned.length) employersSilent.add(entry.name);
           consecutiveResolverFailures = 0;
           // Only 'transient' is worth a sequential retry — 'structural' means
@@ -1600,6 +1620,23 @@ async function main() {
     }
   }
 
+  // ── Saved jobs whose board was not in this run's slice ─────────────
+  // Scheduled runs only: a manual sweep without a limit reads every board anyway.
+  if (opts.rotate && !stoppedByOutage && !stopping) {
+    const boards = closedCheck.unread(opts.ats.filter((ats) => SOURCES[ats]), RECHECK_BOARDS_PER_RUN);
+    await parallelEach(boards, SINGLE_HOST_CONCURRENCY, async ({ source, board }) => {
+      const entry = SOURCES[source].toEntry(board);
+      try {
+        if (!entry) throw new Error('unusable board name');
+        const jobs = await withTimeout(SOURCES[source].provider.fetch(entry, ctx), COMPANY_TIMEOUT_MS, `${source}/${board} (saved jobs)`);
+        closedCheck.read(source, board, entry.name, jobs);
+      } catch (err) {
+        closedCheck.failed(source, board);
+        if (opts.verbose) console.error(`  ✗ ${source}/${board} (saved jobs): ${err.message}`);
+      }
+    }, null, () => stopping);
+  }
+
   if (stopping) return;
   finalizing = true;
   const blacklistResult = filterBlacklistedOffers(newOffers, blacklist, { includeBlacklisted: opts.includeBlacklisted });
@@ -1685,6 +1722,8 @@ async function main() {
   // where it was, so the same companies are visited again.
   if (opts.rotate && !opts.dryRun) saveRotation(ROTATION_PATH, opts.rotate, rotation);
   recordHealth(offers);
+  const savedCheck = recordClosed();
+  if (savedCheck?.gone) log(`\nSaved jobs no longer listed by the employer: ${savedCheck.gone}`);
 
   // Sweep completed — the checkpoint's job is done. A run the breaker stopped
   // did NOT complete: deleting here would destroy the resume point the outage
@@ -1711,6 +1750,7 @@ async function main() {
       datasetStatus,
       ...(opts.rotate ? { rotation: Object.fromEntries(Object.entries(rotation).map(([ats, p]) => [ats, { next: p.next, total: p.total, held: p.holds > 0, retry: p.retry.length }])) } : {}),
       ...(opts.usEmployers ? { usEmployers: { checked: employersChecked.length, noAnswer: [...employersSilent] } } : {}),
+      ...(savedCheck ? { savedJobs: savedCheck } : {}),
       postingsKept: offers.length,
       postingsDroppedNoDate: droppedNoDate,
       postingsFilteredBlacklist: blacklistResult.filteredBlacklist,

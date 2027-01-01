@@ -269,6 +269,7 @@ const SYSTEM_PATHS = [
   'lib/scan-rotation.mjs',
   'lib/reviewed-employers.mjs',
   'lib/source-health.mjs',
+  'lib/closed-openings.mjs',
   'lib/same-opening.mjs',
   'lib/is-main-module.mjs',
   'lib/mjs-files.mjs',

@@ -596,3 +596,10 @@ test("scheduled sweeps receive the location and eligibility controls shown in th
       /us_only: false\n {2}employment_types:\n {4}- full_time\n {2}require_sponsorship: true\n {2}no_clearance: false/);
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
+
+test("a scan's message says how many saved jobs the employer took down", () => {
+  const note = (gone) => scanCoverage("full", JSON.stringify({ companiesScanned: 5, unreachableBoards: 0, savedJobs: { checked: 9, gone } })).note;
+  assert.equal(note(1), " 1 saved job is no longer listed by the employer.");
+  assert.equal(note(3), " 3 saved jobs are no longer listed by the employer.");
+  assert.equal(note(0), "");
+});

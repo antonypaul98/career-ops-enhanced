@@ -75,3 +75,15 @@ export function parseInbox(md) {
   }
   return jobs;
 }
+
+/** Parse data/closed-openings.json (written by scan-ats-full.mjs) → Map<url, YYYY-MM-DD>.
+ *  A missing or damaged file means no job is known to be closed.
+ *  @param {string|null} text
+ *  @returns {Map<string, string>}
+ */
+export function parseClosedOpenings(text) {
+  let data;
+  try { data = JSON.parse(text ?? ""); } catch { return new Map(); }
+  const gone = data?.version === 1 && data.gone && typeof data.gone === "object" ? Object.entries(data.gone) : [];
+  return new Map(gone.filter(([, at]) => typeof at === "string" && /^\d{4}-\d{2}-\d{2}/.test(at)).map(([url, at]) => [url, at.slice(0, 10)]));
+}

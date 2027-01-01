@@ -164,6 +164,21 @@ Every commit of these is on main, so they can be closed without losing work:
   `portals.yml` employers come from the existing `data/portal-health.tsv`.
 - It starts empty and fills in from the next scheduled scan. Tested with synthetic data.
 
+## Saved jobs the employer took down
+
+- A saved job stayed in the inbox for good after its employer removed it. A scheduled
+  full scan now compares saved Greenhouse, Lever and Ashby jobs with the employer's
+  complete board. A missing one moves to "no longer listed" in the inbox (one click shows
+  it), and the scan's message counts new ones. `data/pipeline.md` is not changed, and a job
+  that is listed again comes back.
+- Besides the boards it reads anyway, each scheduled scan reads up to 100 more boards that
+  only saved jobs are on, the longest unchecked first. Switched-off sources are not contacted.
+- Never marked: a job on an empty or unreachable board, on a board with a link of unknown
+  shape, or on a source that pages its results (Workday, iCIMS, SmartRecruiters, BambooHR,
+  Rippling). Greenhouse jobs on an employer's own site are checked only when a scan reads
+  that employer. Rule: `lib/closed-openings.mjs`.
+- Tested with synthetic boards, and the inbox in a real browser. Live boards are unverified.
+
 ## Version label
 
 - The version and commit in the corner label and in bug reports are now fixed when the
@@ -189,6 +204,8 @@ Every commit of these is on main, so they can be closed without losing work:
 4. After a first scheduled scan on the Mac, open Portals, see which well-known employers
    did not answer and fix or drop those rows. Then add the ones listed as left out.
 5. Confirm the list above on the Mac.
+6. Cover saved Workday jobs too: read the saved job's own public record, as scoring does,
+   and mark it only when that record says it is closed.
 
 ## Rules that still hold
 

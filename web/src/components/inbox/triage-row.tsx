@@ -77,6 +77,7 @@ export function TriageRow({
           {job.location && <span className="truncate">{job.location}</span>}
           {source && <span className="rounded bg-surface-hover px-1 py-px font-medium text-muted">{ATS_LABEL[source]}</span>}
           {ago && <span>{ago}</span>}
+          {job.closedAt && <span className="font-medium text-amber-600 dark:text-amber-400">no longer listed</span>}
           {/* 🔴 CRUDA: honest "not scored" — no fabricated match%. */}
           {!scored?.running && scored?.score == null && <span className="italic text-muted">not scored</span>}
         </p>
