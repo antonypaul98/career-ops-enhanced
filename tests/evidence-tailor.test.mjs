@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -352,4 +352,27 @@ test('upstream OpenAI tailoring gates a provider proposal before rendering', () 
     '--evidence', htmlPath.replace(/\.html$/, '.evidence.json'), '--artifact', htmlPath, '--jd', join(f.root, 'jds/job.md')],
   { cwd: CODE_ROOT, env: { ...process.env, CAREER_OPS_ROOT: f.root }, encoding: 'utf8', timeout: 15000 });
   assert.equal(replay.status, 0, replay.stderr + replay.stdout);
+}));
+
+test('a proposal that omits contact details still prints them from the documented profile layout', () => withFixture(f => {
+  writeFileSync(join(f.root, 'config/profile.yml'), 'candidate:\n  full_name: Synthetic Nested\n  title: Target Role\n  email: nested@example.com\n  phone: "+1 555 0100"\n  github: github.com/synthetic\n');
+  appendFileSync(join(f.root, 'config/profile.yml'), '  location: Media, PA\n  linkedin: "javascript:alert(1)"\nlocation:\n  country: United States\n  city: Media\n');
+  f.proposal.payload.candidate = {};
+  for (const path of ['/candidate/name', '/candidate/email']) delete f.proposal.bindings[path];
+  const result = build(f);
+  assert.deepEqual(result.payload.candidate, { name: 'Synthetic Nested', phone: '+1 555 0100', email: 'nested@example.com', location: 'Media, PA',
+    linkedin: 'javascript:alert(1)', github: 'github.com/synthetic' });
+  mkdirSync(join(f.root, 'output'), { recursive: true });
+  const html = readFileSync(renderBoundResume({ root: f.root, result, output: 'output/contact' }).artifact, 'utf8');
+  for (const shown of ['<h1>Synthetic Nested</h1>', '+1 555 0100', 'nested@example.com', 'Media, PA', 'href="https://github.com/synthetic"']) assert.ok(html.includes(shown), shown);
+  assert.ok(!html.includes('javascript:') && !html.includes('Target Role'));
+  assert.equal(result.bindings['/candidate/name'].key, 'candidate.full_name');
+  assert.ok(!result.excluded.some(item => item.path?.startsWith('/candidate')));
+}));
+
+test('a wrong name in a proposal is still excluded, never replaced silently by the model value', () => withFixture(f => {
+  f.proposal.payload.candidate = { name: 'Somebody Else' };
+  const result = build(f);
+  assert.notEqual(result.payload.candidate.name, 'Somebody Else');
+  assert.ok(result.excluded.some(item => item.path === '/candidate/name'));
 }));

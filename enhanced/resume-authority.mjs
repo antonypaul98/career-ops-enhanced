@@ -65,6 +65,23 @@ export function skillPolarity(text) {
 
 const CONTACT_FIELDS = ['name', 'title', 'phone', 'email', 'location', 'linkedin', 'github', 'portfolio'];
 
+// The documented profile.yml keeps contact details under `candidate:`, with its
+// own names for two of them. Flat top-level keys are an older private layout and
+// still win. `candidate.title` is deliberately not read: it holds target roles,
+// so printing it under the name would claim a job title nobody reviewed.
+const CANDIDATE_KEYS = { name: 'full_name', phone: 'phone', email: 'email', location: 'location',
+  linkedin: 'linkedin', github: 'github', portfolio: 'portfolio_url' };
+
+function contactSource(config, field) {
+  // `location:` is also the documented home of country/city/visa settings, so an
+  // object counts as contact text only when it carries a link to print.
+  const usable = value => (typeof value === 'string' ? value.trim() : value?.url || value?.display);
+  if (usable(config?.[field])) return { value: config[field], key: field };
+  const nested = CANDIDATE_KEYS[field];
+  return nested && typeof config?.candidate?.[nested] === 'string'
+    ? { value: config.candidate[nested], key: `candidate.${nested}` } : {};
+}
+
 function bindCvExperienceMetadata(records, cvText) {
   const lines = cvText.replace(/\r\n?/g, '\n').split('\n');
   const parsed = parseCvExperience(cvText);
@@ -221,9 +238,9 @@ export function loadResumeAuthority({ root, persona }) {
     }
   }
   for (const field of resumeIdentity === undefined ? CONTACT_FIELDS : []) {
-    const value = config?.[field];
+    const { value, key: sourceKey } = contactSource(config, field);
     if (typeof value === 'string' && value.trim()) records.push({ ref: `config:${field}`, text: value,
-      kind: 'identity', field, binding: { source: 'config/profile.yml', key: field, source_sha256: digest(configText) } });
+      kind: 'identity', field, binding: { source: 'config/profile.yml', key: sourceKey, source_sha256: digest(configText) } });
     else if (value && typeof value === 'object') {
       for (const part of ['url', 'display']) if (typeof value[part] === 'string' && value[part].trim()) {
         records.push({ ref: `config:${field}.${part}`, text: value[part], kind: 'identity', field: `${field}.${part}`,
