@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execSync } from "node:child_process";
 
 // The WEB build's own version + channel (NOT the user's data checkout) — read from
 // the repo's VERSION (parent of the web/ cwd). The channel is derived from a
@@ -25,26 +24,14 @@ function readVersion(): string {
   return "";
 }
 
-function shortSha(): string {
-  try {
-    return execSync("git rev-parse --short HEAD", { cwd: process.cwd(), stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
-  } catch {
-    return "";
-  }
-}
-
-function webVersion(): string {
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
-    return typeof pkg.version === "string" ? pkg.version : "";
-  } catch {
-    return "";
-  }
-}
+// Fixed when the app was compiled (next.config.mjs), never read from the checkout:
+// after an update without a rebuild, the checkout is ahead of what is running.
+const BUILD_SHA = process.env.CAREER_OPS_BUILD_SHA ?? "";
+const BUILD_VERSION = process.env.CAREER_OPS_BUILD_VERSION ?? "";
 
 export async function GET() {
   const coreVersion = readVersion();
-  const web = webVersion();
+  const web = BUILD_VERSION;
   const m = coreVersion.match(/-(rc|beta|alpha|next)\b/i);
   // Channel precedence: an explicit core pre-release suffix wins (RC installs);
   // otherwise the web component's own maturity decides — pre-1.0 on main IS the
@@ -52,5 +39,5 @@ export async function GET() {
   // stay visible until the web graduates to 1.0.
   const channel = m ? m[1].toLowerCase() : web && /^0\./.test(web) ? "alpha" : "stable";
   const version = web ? `web ${web}` : coreVersion;
-  return Response.json({ version, coreVersion, channel, sha: shortSha() });
+  return Response.json({ version, coreVersion, channel, sha: BUILD_SHA });
 }

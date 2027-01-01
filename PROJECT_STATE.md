@@ -133,23 +133,29 @@ Every commit of these is on main, so they can be closed without losing work:
   `portals.yml` employers come from the existing `data/portal-health.tsv`.
 - It starts empty and fills in from the next scheduled scan. Tested with synthetic data.
 
+## Version label
+
+- The version and commit in the corner label and in bug reports are now fixed when the
+  app is built. Before, they were read from the checkout on every request, so after an
+  update without a rebuild they named code that was not running.
+- `coreVersion` is still read live, because the core scripts run from the checkout.
+
 ## Next
 
 1. From a machine that can reach it, read `https://<employer>.bamboohr.com/robots.txt`
    and one `/careers/<id>/detail`. If both agree with the above, add BambooHR to
    `DEFAULT_ATS` in `web/src/lib/explore.ts`; if robots.txt forbids it, remove it.
 2. Widen the sweep one source at a time where a lawful public company list exists.
-3. `/api/version` reports the checkout's commit, not the running build, so it can
-   name a version that is not being served. Report the build's own commit.
-4. Add Oracle Recruiting the same way (`dataset: null` in `SOURCES`, rows in
+3. Add Oracle Recruiting the same way (`dataset: null` in `SOURCES`, rows in
    `data-static/us-employers.json`). Public job links found on 2027-01-01: JPMorgan
    `jpmc.fa.oraclecloud.com` CX_1001, Oracle `eeho.fa.us2.oraclecloud.com` jobsearch, Ford
    `efds.fa.em5.oraclecloud.com` CX_1, Macy's `ebwh.fa.us2.oraclecloud.com` CX_1001. Read
-   each robots.txt first, or leave it unticked. Workable, Jobvite, Rippling and
+   each robots.txt first, or leave it unticked. The build environment could
+   not open them on 2027-01-01 (page access needs an approval nobody is there to give). Workable, Jobvite, Rippling and
    SuccessFactors have no public list either (404 on 2027-01-01).
-5. After a first scheduled scan on the Mac, open Portals, see which well-known employers
+4. After a first scheduled scan on the Mac, open Portals, see which well-known employers
    did not answer and fix or drop those rows. Then add the ones listed as left out.
-6. Confirm the list above on the Mac.
+5. Confirm the list above on the Mac.
 
 ## Rules that still hold
 
