@@ -24,3 +24,10 @@ test('sampling can reach beyond company 2000 without duplicates or mutating the 
     assert.deepEqual(sampleCompanies(companies, 150), companies.slice(0,150));
   } finally { Math.random = random; }
 });
+
+test('Explore checks for a copy from another source before it lists an offer', () => {
+  const source = fs.readFileSync(new URL('../../src/lib/core/scan.ts', import.meta.url), 'utf8');
+  const check = source.indexOf('if (isCopy(o, source))');
+  assert.ok(check > 0 && check < source.indexOf('offers.push(offer)'));
+  assert.match(source, /merged\.matches - sink\.copies\.size/);
+});

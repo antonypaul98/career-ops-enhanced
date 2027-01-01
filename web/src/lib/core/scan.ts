@@ -8,6 +8,7 @@ import { profileTargetKeywords } from "@/lib/profile-keywords.mjs";
 import { titleFit } from "@/lib/title-fit.mjs";
 import { resolveScanTimeoutMs, scanTimeoutMessage } from "./scan-timeout.mjs";
 import { ATS_LABEL, ATS_SOURCES, DEFAULT_ATS, type AtsSource, type DiscoveredOffer, type ExploreFilters, type FitBand, type ScanEvent } from "@/lib/explore";
+import { createCopyCheck } from "@/lib/same-opening.mjs";
 import { mergeScanResults, timedOutMessage } from "./scan-merge.mjs";
 import { matchesExploreQualifications } from "@/lib/explore-qualifier.mjs";
 
@@ -70,20 +71,27 @@ function fitField(title: string, targets: string[]): { fit: { band: FitBand; sco
   return f ? { fit: { band: f.band as FitBand, score: f.score } } : {};
 }
 
+/** Everything one run has found, shared by every scanner child. `copies` holds the
+ *  links left out because another source already showed the same opening. */
+type Sink = { offers: DiscoveredOffer[]; seen: Set<string>; isCopy: ReturnType<typeof createCopyCheck>; copies: Set<string> };
+
 function ingestJsonOffer(
   o: JsonOffer,
   currentAts: string,
   filters: ExploreFilters,
-  seen: Set<string>,
-  offers: DiscoveredOffer[],
+  { seen, offers, isCopy, copies }: Sink,
   onEvent: (e: ScanEvent) => void,
   roleTargets: string[] = [],
 ): void {
   const url = (o.url || "").trim();
   if (!url || seen.has(url) || !o.company || !o.title) return;
   if (!matchesExploreQualifications(o, filters)) return;
-  seen.add(url);
   const source = o.source || `${currentAts}-full`;
+  if (isCopy(o, source)) {
+    copies.add(url);
+    return;
+  }
+  seen.add(url);
   const offer: DiscoveredOffer = {
     company: o.company,
     title: o.title,
@@ -203,7 +211,7 @@ function runScanner(
   filters: ExploreFilters,
   tempPortals: string,
   onEvent: (e: ScanEvent) => void,
-  sink: { offers: DiscoveredOffer[]; seen: Set<string> },
+  sink: Sink,
   timeoutMs: number,
   roleTargets: string[],
 ): Promise<ScannerRun> {
@@ -281,7 +289,7 @@ function runScanner(
     const handleProgressLine = (line: string) => {
       const live = parseLiveOfferLine(line);
       if (live) {
-        ingestJsonOffer(live, currentAts, filters, seen, offers, onEvent, roleTargets);
+        ingestJsonOffer(live, currentAts, filters, sink, onEvent, roleTargets);
         return true;
       }
       const atsM = line.match(ATS_START_RE);
@@ -413,7 +421,7 @@ export async function runDiscovery(filters: ExploreFilters, onEvent: (e: ScanEve
   const label = (a: string) => ATS_LABEL[a as AtsSource] ?? a;
   // One sink for the whole run: offers streamed live by any child land here
   // deduped by URL, and the final --json results below go through the same set.
-  const sink = { offers: [] as DiscoveredOffer[], seen: new Set<string>() };
+  const sink: Sink = { offers: [], seen: new Set(), isCopy: createCopyCheck(), copies: new Set() };
 
   try {
     if (!useJson) {
@@ -433,12 +441,12 @@ export async function runDiscovery(filters: ExploreFilters, onEvent: (e: ScanEve
       ats.map((a) => runScanner([a], true, filters, tempPortals, onEvent, sink, timeoutMs, roleTargets)),
     );
 
-    const { offers, seen } = sink;
+    const { offers } = sink;
     const finished: ScanJson[] = [];
     runs.forEach((run, i) => {
       if (!run.json) return;
       finished.push(run.json);
-      for (const o of run.json.offers ?? []) ingestJsonOffer(o, ats[i], filters, seen, offers, onEvent, roleTargets);
+      for (const o of run.json.offers ?? []) ingestJsonOffer(o, ats[i], filters, sink, onEvent, roleTargets);
     });
 
     // A child stopped at the deadline flushes what it found so far as a partial
@@ -463,9 +471,12 @@ export async function runDiscovery(filters: ExploreFilters, onEvent: (e: ScanEve
       // printed nothing. Otherwise it is a note beside the sources that finished.
       onEvent(incomplete.length === ats.length ? { kind: "error", message } : { kind: "log", line: message });
     }
+    const merged = mergeScanResults(finished, offers.length);
     onEvent({
       kind: "summary",
-      ...mergeScanResults(finished, offers.length),
+      ...merged,
+      // Each source counted its own copy of an opening that is listed here once.
+      matches: Math.max(offers.length, merged.matches - sink.copies.size),
       ...(incomplete.length ? { incomplete } : {}),
     });
     return offers;

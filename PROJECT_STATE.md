@@ -72,6 +72,18 @@ Every commit of these is on main, so they can be closed without losing work:
   /docs/objects. No usage terms or limit are stated there. Its robots.txt and the live
   feed could not be read from the build environment, so nothing here is confirmed live.
 
+## Same job on two sources
+
+- A job an employer lists on two hiring systems (Visa is read from both Workday and
+  SmartRecruiters) reached the inbox twice, because only links were compared. Explore and
+  scheduled full scans now keep one. Rule: `lib/same-opening.mjs`, copied to `web/src/lib`.
+- Dropped only when employer, title and every US city and state agree, the other copy came
+  from a different source, and it was found in the same run or saved in the last 30 days.
+  Anything unclear is kept: no city, "2 Locations", remote beside office, other spellings
+  of the employer. Two listings on one board are always kept.
+- Not covered: the `portals` engine, roles already in the inbox, and plain "Remote, US".
+- Tested with synthetic boards, and Explore in a real browser. Live boards are unverified.
+
 ## iCIMS
 
 - Explore and scheduled scans now offer iCIMS (about 10,100 employer boards in the

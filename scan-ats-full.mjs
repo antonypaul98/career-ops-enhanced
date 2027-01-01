@@ -63,6 +63,7 @@ import icims from './providers/icims.mjs';
 import bamboohr from './providers/bamboohr.mjs';
 import smartrecruiters from './providers/smartrecruiters.mjs';
 import { buildTitleFilter, buildTitleFilterOverrides, buildTitleFilterWithOverrides, buildLocationFilter, buildContentFilter, matchedTitleKeywords, loadSeenUrls, normalizeUrlForDedup, appendToPipeline, appendToScanHistory, findBlacklistEntry, loadBlacklist, parseSinceDays, PORTALS_PATH, PIPELINE_PATH, SCAN_HISTORY_PATH } from './scan.mjs';
+import { createCopyCheck } from './lib/same-opening.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { printScanSummaryHeader } from './lib/scan-summary-marker.mjs';
 import { SEED_SOURCES, toPortalEntry } from './seeds/vc-portfolios.mjs';
@@ -619,6 +620,25 @@ export function loadDiscoverySeenUrls(opts = {}, loader = loadSeenUrls) {
   }).seen;
 }
 
+// Long enough for both copies of an opening to appear, short enough that a job the
+// employer really opens again later is shown again.
+const COPY_WINDOW_DAYS = 30;
+
+/**
+ * Drop an offer that another source already showed, in this run or in a sweep of the
+ * last COPY_WINDOW_DAYS. Call it after every other filter: a copy that was itself
+ * filtered out must not hide the one that passes.
+ */
+export function dropCrossSourceCopies(offers, historyText = '', today = localToday()) {
+  const isCopy = createCopyCheck();
+  const oldest = new Date(Date.parse(today) - COPY_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
+  for (const line of historyText.split('\n')) {
+    const [, seenOn, source, title, company, status, location] = line.split('\t');
+    if (status === 'added' && seenOn >= oldest && providerForSource(source)) isCopy({ company, title, location, source });
+  }
+  return offers.filter((offer) => !isCopy(offer));
+}
+
 // Cap-aware company sampling. Default: the dataset's natural (alphabetical)
 // prefix. With --shuffle: a random sample of `limit` companies, so a capped
 // scan isn't always biased to the same alphabetical-first slice. Pure; returns
@@ -1137,6 +1157,13 @@ async function main() {
   let stopping = false;
   let finalizing = false;
 
+  const withoutCopies = (offers) => {
+    let history = '';
+    // A preview (Explore) shows what is live, whatever earlier scans saved.
+    if (!opts.includeSeen) try { history = readFileSync(SCAN_HISTORY_PATH, 'utf-8'); } catch { /* no history yet */ }
+    return dropCrossSourceCopies(offers, history);
+  };
+
   const persistOffers = async (offers) => {
     // appendToPipeline assumes the file exists (onboarding creates it) — cover fresh setups.
     if (!existsSync(PIPELINE_PATH)) {
@@ -1172,8 +1199,8 @@ async function main() {
       process.stdout.on('error', () => {});
       process.stderr.on('error', () => {});
       try {
-        const kept = filterBlacklistedOffers(newOffers, blacklist, { includeBlacklisted: opts.includeBlacklisted })
-          .offers.filter((offer) => matchesQualificationFilter(offer, config?.qualification_filter));
+        const kept = withoutCopies(filterBlacklistedOffers(newOffers, blacklist, { includeBlacklisted: opts.includeBlacklisted })
+          .offers.filter((offer) => matchesQualificationFilter(offer, config?.qualification_filter)));
         let saved = false;
         if (opts.rotate && !opts.dryRun) {
           const reached = { ...rotation, ...currentRotation?.() };
@@ -1568,6 +1595,9 @@ async function main() {
   let offers = blacklistResult.offers.filter(offer => matchesQualificationFilter(offer, config?.qualification_filter));
   const droppedQualification = blacklistResult.offers.length - offers.length;
   if (offers.length && opts.liveness) offers = await filterLive(offers);
+  const beforeCopies = offers.length;
+  offers = withoutCopies(offers);
+  const droppedCopies = beforeCopies - offers.length;
   offers.sort((a, b) => (b.postedAt || 0) - (a.postedAt || 0));
 
   printScanSummaryHeader('Reverse ATS Scan', date, log);
@@ -1600,6 +1630,7 @@ async function main() {
   if (opts.usEmployers) log(`US employers:       ${employersChecked.length} reviewed employers checked${employersSilent.size ? `; no answer from ${[...employersSilent].join(', ')}` : ''}`);
   if (droppedContent) log(`Content-filtered:   ${droppedContent}`);
   if (droppedQualification) log(`Outside filters:    ${droppedQualification} (location, employment, sponsorship or clearance)`);
+  if (droppedCopies) log(`Same job elsewhere: ${droppedCopies} (already shown from another source)`);
   log(`New matches:        ${offers.length}`);
 
   if (offers.length) {
@@ -1674,6 +1705,7 @@ async function main() {
       postingsFilteredBlacklist: blacklistResult.filteredBlacklist,
       postingsAnnotatedBlacklisted: blacklistResult.annotatedBlacklisted,
       postingsDroppedContent: droppedContent,
+      postingsDroppedCopies: droppedCopies,
       unreachableBoards: totalErrors,
       retiredBoardsSkipped: totalRetiredBoardsSkipped,
       cappedBoards,
