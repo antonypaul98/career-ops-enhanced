@@ -174,7 +174,7 @@ export function JobCard({
           ) : job.lastRunAt ? (
             <p className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="size-3.5 shrink-0" />
-              Last run {new Date(job.lastRunAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} ·{" "}
+              Last run {new Date(job.lastRunAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} ·{" "}
               {job.rolesFoundCount || 0} roles found
             </p>
           ) : (

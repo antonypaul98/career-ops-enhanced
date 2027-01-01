@@ -4,6 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { careerOpsRoot } from "@/lib/career-ops";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
+import { dashboardSchedulerStatus, startDashboardScheduler } from "./dashboard-scan-scheduler.mjs";
 import { readLockStatus } from "./scheduled-jobs-store.mjs";
 import { scheduledRunnerResourcePath, scheduledStorePath } from "./scheduled-runner-path.mjs";
 
@@ -14,6 +15,8 @@ export type SchedulerStatus = {
   platform: NodeJS.Platform;
   available: boolean;
   running: boolean;
+  /** In-process schedule used on macOS and Linux while the dashboard is up. */
+  dashboard: { enabled: boolean; lastCheckAt: string | null; lastError: string | null };
   task: {
     exists: boolean;
     enabled: boolean;
@@ -22,6 +25,18 @@ export type SchedulerStatus = {
     lastRun: string | null;
   };
 };
+
+function runnerPath() {
+  return path.join(resolveCodeRoot(process.cwd(), process.env), "web", "scripts", "scheduled-jobs-runner.mjs");
+}
+
+export function startScanScheduler() {
+  startDashboardScheduler({
+    storePath: scheduledStorePath(careerOpsRoot()),
+    runner: runnerPath(),
+    cwd: resolveCodeRoot(process.cwd(), process.env),
+  });
+}
 
 async function readTask(): Promise<SchedulerStatus["task"]> {
   if (process.platform !== "win32") {
@@ -63,13 +78,14 @@ async function readTask(): Promise<SchedulerStatus["task"]> {
 
 export async function schedulerStatus(): Promise<SchedulerStatus> {
   const root = careerOpsRoot();
-  const runner = path.join(resolveCodeRoot(process.cwd(), process.env), "web", "scripts", "scheduled-jobs-runner.mjs");
+  const runner = runnerPath();
   const runnerLock = scheduledRunnerResourcePath(scheduledStorePath(root));
   const lock = readLockStatus(runnerLock, { staleMs: 25 * 60 * 1_000 * 3 + 60_000 });
   return {
     platform: process.platform,
     available: fs.existsSync(runner),
     running: lock.active && !lock.stale,
+    dashboard: dashboardSchedulerStatus(),
     task: await readTask(),
   };
 }

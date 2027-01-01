@@ -140,6 +140,27 @@ export function extractRolesFound(engine, stdout) {
   return match ? Number(match[1]) : 0;
 }
 
+/**
+ * What a clean scanner exit really covered. The full sweep exits 0 even when
+ * every board was unreachable; recording that as "0 matching roles" would hide
+ * an outage behind a successful run.
+ * @returns {{ failure: string | null, note: string }}
+ */
+export function scanCoverage(engine, stdout) {
+  if (engine !== "full") return { failure: null, note: "" };
+  let result;
+  try { result = JSON.parse(stdout); } catch { return { failure: null, note: "" }; }
+  const scanned = Number(result?.companiesScanned) || 0;
+  const unreachable = Number(result?.unreachableBoards) || 0;
+  if (scanned > 0 && unreachable >= scanned) {
+    return { failure: `None of the ${scanned} job boards could be reached. Check the network connection.`, note: "" };
+  }
+  if (result?.stoppedByOutage === true) {
+    return { failure: `Scan stopped early: ${unreachable} job boards could not be reached.`, note: "" };
+  }
+  return { failure: null, note: unreachable > 0 ? ` ${unreachable} of ${scanned} job boards could not be reached.` : "" };
+}
+
 function writeJobPortals(root, job) {
   if (!isSafeScheduledId(job.id)) throw new Error("Invalid scheduled job identifier.");
   const portalsPath = path.join(root, "portals.yml");
@@ -213,12 +234,18 @@ export function executeJob(root, job, options = {}) {
 
       if (result.status === 0) {
         const rolesFound = extractRolesFound(job.engine || "full", result.stdout || "");
+        const coverage = scanCoverage(job.engine || "full", result.stdout || "");
+        // Not retried here: an outage outlasts an immediate retry, and roles
+        // already saved by a partial sweep still count.
+        if (coverage.failure) {
+          return { state: "failed", attempt, rolesFound, durationMs: Date.now() - startedAt, message: coverage.failure };
+        }
         return {
           state: "success",
           attempt,
           rolesFound,
           durationMs: Date.now() - startedAt,
-          message: `Scan finished with ${rolesFound} matching role${rolesFound === 1 ? "" : "s"}.`,
+          message: `Scan finished with ${rolesFound} matching role${rolesFound === 1 ? "" : "s"}.${coverage.note}`,
         };
       }
       lastError = firstErrorLine(result);

@@ -100,8 +100,8 @@ replace the `StartCalendarInterval` block with an interval in seconds:
 
 ### Windows — Task Scheduler
 
-Automatic recurring scans from the Scheduled scans page are Windows-only. On
-macOS and Linux, saved scans run only through **Run now**.
+On macOS and Linux, the production dashboard runs due saved scans itself while it
+is up (`CAREER_OPS_SCAN_SCHEDULER=off` disables this), so no OS task is needed.
 The web UI's Scheduled scans page supports multiple saved cadences. Install its
 local queue worker from the repository root with:
 
