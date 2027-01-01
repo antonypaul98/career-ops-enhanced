@@ -43,8 +43,8 @@ Every commit of these is on main, so they can be closed without losing work:
 
 ## Well-known US employers
 
-- Every US-only search and scheduled full scan now first checks 73 reviewed US
-  employers (33 Greenhouse, 9 Ashby, 2 Lever, 29 Workday), on top of the rotating
+- Every US-only search and scheduled full scan now first checks 113 reviewed US
+  employers (50 Greenhouse, 14 Ashby, 2 Lever, 47 Workday), on top of the rotating
   slice, for the sources that are ticked. Before, each came round only once per lap
   of the directory. List and evidence: `data-static/us-employers.json`.
 - Results show the employer's real name ("Bank of America", not "ghr"). A scheduled
@@ -52,9 +52,10 @@ Every commit of these is on main, so they can be closed without losing work:
 - A row needs a public job link found by web search that ties the board to the
   employer, and the board must be in the public directory. No board was opened from
   the build environment, so none is confirmed as answering today.
-- Left out for lack of evidence, not because they are bad: MongoDB, Elastic,
-  Snowflake, Notion, Cursor, Pinterest, Airbnb, Instacart, Roblox, SoFi, Rubrik,
-  HPE, Target, Home Depot, T-Mobile, Equinix, Broadcom, Fiserv, Fidelity, Vanguard.
+- Added 2027-01-01: 40, among them MongoDB, Airbnb, Coinbase, Pinterest, Notion, Cursor,
+  Adobe, Dell, HPE, Target, Fidelity, Vanguard, Fiserv and Broadcom.
+- Still left out, because no job link on the listed board was found: Elastic (only a
+  referral board), Snowflake, Home Depot, T-Mobile, Equinix, Verizon, Zoom, Lowe's.
 
 ## SmartRecruiters
 
@@ -158,13 +159,12 @@ Every commit of these is on main, so they can be closed without losing work:
    and one `/careers/<id>/detail`. If both agree with the above, add BambooHR to
    `DEFAULT_ATS` in `web/src/lib/explore.ts`; if robots.txt forbids it, remove it.
 2. Widen the sweep one source at a time where a lawful public company list exists.
-3. Add Oracle Recruiting the same way (`dataset: null` in `SOURCES`, rows in
-   `data-static/us-employers.json`). Public job links found on 2027-01-01: JPMorgan
-   `jpmc.fa.oraclecloud.com` CX_1001, Oracle `eeho.fa.us2.oraclecloud.com` jobsearch, Ford
-   `efds.fa.em5.oraclecloud.com` CX_1, Macy's `ebwh.fa.us2.oraclecloud.com` CX_1001. Read
-   each robots.txt first, or leave it unticked. The build environment could
-   not open them on 2027-01-01 (page access needs an approval nobody is there to give). Workable, Jobvite, Rippling and
-   SuccessFactors have no public list either (404 on 2027-01-01).
+3. Do not offer Oracle Recruiting as a source: Oracle's documentation marks these job
+   endpoints "only for Oracle internal use" (docs.oracle.com, Recruiting CE Job
+   Requisitions, read 2027-01-01). `providers/oraclecloud.mjs` stays for boards a user adds
+   to `portals.yml`. Workable, Jobvite, Rippling and SuccessFactors have no public company
+   list (404 on 2027-01-01): reviewed rows, as for SmartRecruiters, are the way in, once
+   the terms of each public feed have been read.
 4. After a first scheduled scan on the Mac, open Portals, see which well-known employers
    did not answer and fix or drop those rows. Then add the ones listed as left out.
 5. Confirm the list above on the Mac.
