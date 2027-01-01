@@ -14,6 +14,7 @@
 
 import { BROWSER_LIKE_USER_AGENT, sleep } from './_http.mjs';
 import { decodeEntities } from './_html-entities.mjs';
+import { countryName } from './_region-name.mjs';
 
 // ~20 postings/page → 30 pages covers 600 postings; tenants bigger than that
 // are rare on iCIMS and a reverse scan only needs the fresh slice anyway.
@@ -216,13 +217,7 @@ export default {
 // ISO country codes are what iCIMS emits, but location_filter matches on the
 // words a human wrote in portals.yml ("Canada", "United States"), so a bare
 // "US" would sail past a block list that spells the country out.
-// Every other code is spelled out too: left as a code, "Bengaluru, KA, IN" reads
-// as Indiana and "Berlin, DE" as Delaware to a filter looking for US states.
-const REGION_NAMES = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
-function countryName(value) {
-  if (!/^[a-z]{2}$/i.test(value)) return value;
-  try { return REGION_NAMES.of(value.toUpperCase()) || value; } catch { return value; }
-}
+// countryName (_region-name.mjs) spells out every other code too.
 
 // From flattened JSON-LD nodes, build "Locality, Region, Country" out of the
 // first jobLocation entry (across all JobPosting nodes) that yields any usable

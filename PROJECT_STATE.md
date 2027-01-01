@@ -51,10 +51,28 @@ Every commit of these is on main, so they can be closed without losing work:
   the page shape nor each employer's robots.txt was read there. The parser rests on
   the live checks recorded in `providers/icims.mjs`.
 
+## BambooHR
+
+- Explore and scheduled scans now offer BambooHR (about 12,800 names in the same
+  public directory; many no longer have a board). It is NOT ticked by default:
+  neither its robots.txt nor its terms could be read from the build environment.
+- Many boards keep the place in `atsLocation`, which was ignored, so US-only
+  dropped their roles. Both records are read now.
+- A matched role also gets its job text and employment type, and one whose record
+  says it is no longer open is dropped. Scoring reads the employer's own detail
+  record and refuses anything not marked open.
+- The employer shows as its BambooHR account name ("acmefreight").
+- Not checked live: `*.bamboohr.com` is unreachable here. Field names come from
+  `modes/scan.md` and two public write-ups (github.com/job-data-labs/ats-job-board-apis,
+  packagist.org/packages/plin-code/job-boards-bamboohr). The value "Open" for
+  `jobOpeningStatus` is assumed; if it is wrong, BambooHR roles are dropped or
+  refused, never wrongly kept.
+
 ## Next
 
-1. Offer BambooHR, which the sweep already supports, after checking its US yield
-   and that its roles can be scored from the dashboard.
+1. From a machine that can reach it, read `https://<employer>.bamboohr.com/robots.txt`
+   and one `/careers/<id>/detail`. If both agree with the above, add BambooHR to
+   `DEFAULT_ATS` in `web/src/lib/explore.ts`; if robots.txt forbids it, remove it.
 2. Widen the sweep one source at a time where a lawful public company list exists.
 3. `/api/version` reports the checkout's commit, not the running build, so it can
    name a version that is not being served. Report the build's own commit.

@@ -6,14 +6,18 @@
 
 export type EmploymentKind = "c2c" | "full_time" | "unknown";
 
-export type AtsSource = "greenhouse" | "lever" | "ashby" | "workday" | "icims";
-export const ATS_SOURCES: AtsSource[] = ["greenhouse", "lever", "ashby", "workday", "icims"];
+export type AtsSource = "greenhouse" | "lever" | "ashby" | "workday" | "icims" | "bamboohr";
+export const ATS_SOURCES: AtsSource[] = ["greenhouse", "lever", "ashby", "workday", "icims", "bamboohr"];
+// Ticked for a new search. BambooHR is opt-in: its robots.txt and terms have not
+// been confirmed yet (PROJECT_STATE.md).
+export const DEFAULT_ATS: AtsSource[] = ["greenhouse", "lever", "ashby", "workday", "icims"];
 export const ATS_LABEL: Record<AtsSource, string> = {
   greenhouse: "Greenhouse",
   lever: "Lever",
   ashby: "Ashby",
   workday: "Workday",
   icims: "iCIMS",
+  bamboohr: "BambooHR",
 };
 
 /** The full UI filter state. The keyword/location lists mirror scan.mjs's
@@ -50,7 +54,7 @@ export const DEFAULT_FILTERS: ExploreFilters = {
   requireSponsorship: false,
   noClearance: false,
   sinceDays: 7,
-  ats: [...ATS_SOURCES],
+  ats: [...DEFAULT_ATS],
   limitPerAts: 150,
 };
 
@@ -137,11 +141,11 @@ function clampNum(v: unknown, lo: number, hi: number, fallback: number): number 
 }
 
 function cleanAts(v: unknown): AtsSource[] {
-  if (!Array.isArray(v)) return [...ATS_SOURCES];
+  if (!Array.isArray(v)) return [...DEFAULT_ATS];
   const out = v
     .map((a) => String(a).toLowerCase())
     .filter((a): a is AtsSource => (ATS_SOURCES as string[]).includes(a));
-  return out.length ? Array.from(new Set(out)) : [...ATS_SOURCES];
+  return out.length ? Array.from(new Set(out)) : [...DEFAULT_ATS];
 }
 
 /** Apply a (possibly partial) action/assistant patch onto a base. The assistant
@@ -196,7 +200,7 @@ export function filtersToParams(f: ExploreFilters): string {
   if (f.noClearance !== DEFAULT_FILTERS.noClearance) sp.set("noclear", String(f.noClearance));
   if (f.employmentTypes.join(",") !== DEFAULT_FILTERS.employmentTypes.join(",")) sp.set("types", f.employmentTypes.join(",") || "none");
   if (f.sinceDays !== DEFAULT_FILTERS.sinceDays) sp.set("since", String(f.sinceDays));
-  if (f.ats.length !== ATS_SOURCES.length) sp.set("ats", f.ats.join(","));
+  if ([...f.ats].sort().join() !== [...DEFAULT_ATS].sort().join()) sp.set("ats", f.ats.join(","));
   if (f.limitPerAts !== DEFAULT_FILTERS.limitPerAts) sp.set("limit", String(f.limitPerAts));
   return sp.toString();
 }

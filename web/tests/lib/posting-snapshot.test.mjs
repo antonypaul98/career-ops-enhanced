@@ -315,3 +315,43 @@ test('a closed or contentless iCIMS inner page is still refused', async () => {
   for (const visible of ['', 'This position is closed and no longer accepting applications.'])
     await assert.rejects(fetchPostingSnapshot(icimsUrl, icimsTransport({ ...job, url: icimsUrl }, visible)), /failed safely/);
 });
+
+// A BambooHR page is a script-only shell; the posting is its own detail record.
+const bambooUrl = 'https://example.bamboohr.com/careers/15';
+const opening = { jobOpeningName: 'Platform Engineer', jobOpeningStatus: 'Open', jobOpeningShareUrl: bambooUrl,
+  datePosted: '2026-12-30', employmentStatusLabel: 'Full-Time', atsLocation: { city: 'Austin', state: 'Texas', country: 'United States' },
+  description: '<p>' + 'Build and run the synthetic delivery platform for our teams. '.repeat(6) + '</p>' };
+function bambooTransport(value, { status = 200 } = {}) {
+  const calls = [];
+  return { calls, request(target, _options, callback) {
+    calls.push(String(target));
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    req.end = () => queueMicrotask(() => {
+      const res = new PassThrough();
+      res.statusCode = status; res.headers = { 'content-type': 'application/json' };
+      callback(res);
+      res.end(JSON.stringify({ result: { jobOpening: value } }));
+    });
+    return req;
+  } };
+}
+
+test('an open BambooHR posting is scored from its own detail record', async () => {
+  for (const link of [bambooUrl, bambooUrl + '/']) {
+    const t = bambooTransport(opening);
+    const snapshot = await fetchPostingSnapshot(link, t);
+    assert.deepEqual(t.calls, [bambooUrl + '/detail']);
+    assert.deepEqual([snapshot.url, snapshot.title, snapshot.company], [link, 'Platform Engineer', 'example']);
+    assert.deepEqual(JSON.parse(snapshot.text), opening);
+  }
+});
+
+test('a BambooHR posting that is closed, unstated, thin, mismatched or unreachable is refused', async () => {
+  for (const change of [{ jobOpeningStatus: 'Closed' }, { jobOpeningStatus: undefined }, { description: '<p>Soon</p>' }, { jobOpeningName: '' },
+    { description: opening.description + ' This position is closed and no longer accepting applications.' },
+    { jobOpeningShareUrl: 'https://example.bamboohr.com/careers/16' }, { jobOpeningShareUrl: 'https://other.bamboohr.com/careers/15' }])
+    await assert.rejects(fetchPostingSnapshot(bambooUrl, bambooTransport({ ...opening, ...change })), /bamboohr_detail/);
+  await assert.rejects(fetchPostingSnapshot(bambooUrl, bambooTransport(null)), /bamboohr_detail/);
+  await assert.rejects(fetchPostingSnapshot(bambooUrl, bambooTransport(opening, { status: 302 })), /http_status/);
+});

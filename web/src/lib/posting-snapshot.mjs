@@ -105,6 +105,38 @@ function samePosting(a, b) {
   return left.origin === right.origin && left.pathname.replace(/\/$/, '') === right.pathname.replace(/\/$/, '');
 }
 
+// A BambooHR posting page is a script-only shell with no JobPosting record. The
+// posting is the JSON its own page loads, on the same employer host and id.
+const bambooPosting = value => {
+  const url = postingUrl(value);
+  return /^[a-z0-9][a-z0-9-]*\.bamboohr\.com$/.test(url.hostname) && /^\/careers\/\d+\/?$/.test(url.pathname) ? url : null;
+};
+
+async function fetchBambooSnapshot(source, options) {
+  const page = source.origin + source.pathname.replace(/\/$/, '');
+  let opening;
+  try { opening = JSON.parse(await retrievePosting(`${page}/detail`, { ...options, jsonOnly: true }))?.result?.jobOpening; }
+  catch (error) { throw stagedFailure(error, 'bamboohr_detail'); }
+  const title = text(opening?.jobOpeningName), description = text(opening?.description), share = text(opening?.jobOpeningShareUrl);
+  const shared = share && bambooPosting(share);
+  if (!title || (share && (!shared || shared.origin + shared.pathname.replace(/\/$/, '') !== page))) throw failure('identity_mismatch', 'bamboohr_detail');
+  // Only an explicitly open record is evidence of a live posting.
+  if (!/^open$/i.test(text(opening.jobOpeningStatus)) || description.length > 100_000) throw failure('evidence_mismatch', 'bamboohr_detail');
+  const { classifyLiveness } = await postingCore('liveness-core.mjs');
+  const { decodeEntities } = await postingCore('providers/_html-entities.mjs');
+  const visible = visibleText(description, decodeEntities);
+  const live = classifyLiveness({ status: 200, requestedUrl: source.href, finalUrl: source.href, bodyText: visible });
+  if (visible.replace(/\s+/g, ' ').trim().length < 200 ||
+      (live.result === 'expired' && live.code !== 'insufficient_content') ||
+      ['bot_challenge', 'auth_wall'].includes(live.code)) throw failure('evidence_mismatch', 'bamboohr_detail');
+  if (options?.signal?.aborted) throw failure('cancelled', 'bamboohr_detail');
+  const jd = JSON.stringify({ ...opening, description }, null, 2);
+  // The record does not name the employer; its BambooHR account name does.
+  return Object.freeze({ url: source.href, title, company: source.hostname.split('.')[0], text: jd,
+    verification: 'bamboohr_open_detail_verified; eligibility and role-specific sponsorship not confirmed',
+    sha256: createHash('sha256').update(jd).digest('hex') });
+}
+
 const text = value => typeof value === 'string' ? value.trim() : '';
 
 const visibleText = (html, decodeEntities) =>
@@ -222,7 +254,9 @@ const isBlankShell = (html, decodeEntities) =>
 
 export async function fetchPostingSnapshot(url, options) {
   const started = Date.now();
-  let body, snapshot;
+  let body, snapshot, bamboo;
+  try { bamboo = bambooPosting(url); } catch (error) { throw stagedFailure(error, 'page'); }
+  if (bamboo) return fetchBambooSnapshot(bamboo, options);
   try {
     body = await retrievePosting(retrievalUrl(url), options);
     snapshot = parsePosting(body, url);

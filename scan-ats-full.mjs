@@ -1233,6 +1233,7 @@ async function main() {
           && titleFilter(job.title, companySlug) && locationFilter(job.location, job.url, job.title)) {
         try { await provider.enrichDate(job, ctx); } catch { /* stays undated */ }
         if (!shouldContinue()) return;
+        if (job.closed) continue; // the detail record says it is no longer open
         dateClass = classifyPostingDate(job, cutoff);
       }
       if (dateClass === 'stale') continue;
