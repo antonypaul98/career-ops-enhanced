@@ -95,6 +95,12 @@ Every commit of these is on main, so they can be closed without losing work:
   judged alone. The link never overrules a stated place.
 - The `portals` scan engine now applies the saved US-only, employment, sponsorship and
   clearance choices, and its result says how many roles they left out.
+- A role open in a US place and a foreign one is kept even when the foreign country is
+  named ("New York, NY; London, UK"). Before, naming the country dropped it. One office
+  printed as two parts ("Boston · United Kingdom", "Kochi, IN · India"), "US hours" beside
+  a foreign place, and any list naming a region such as Europe or "worldwide" stay out.
+- Not covered: a comma-only list ("New York, London, UK") is still dropped, and the
+  separate opt-in `location_filter.require_us_evidence` keeps its stricter rule.
 - Tested with synthetic boards only.
 
 ## Next
@@ -105,18 +111,15 @@ Every commit of these is on main, so they can be closed without losing work:
 2. Widen the sweep one source at a time where a lawful public company list exists.
 3. `/api/version` reports the checkout's commit, not the running build, so it can
    name a version that is not being served. Report the build's own commit.
-4. US-only drops a role open in both a US city and a place that names its country
-   ("New York, NY; London, UK"), yet keeps "San Francisco, CA | London". A test pins
-   the first, so pick one rule on purpose; keeping both would find more US roles.
-5. A `portals` scan whose every board failed is still recorded as a success
+4. A `portals` scan whose every board failed is still recorded as a success
    (`scanCoverage` in `web/scripts/scheduled-jobs-runner.mjs` only checks the full sweep).
-6. No public company list exists for SmartRecruiters, Workable, Jobvite, Rippling,
+5. No public company list exists for SmartRecruiters, Workable, Jobvite, Rippling,
    Oracle or SuccessFactors in the directory used now (404 on 2027-01-01).
    Reviewed employers on these need their own entry type in
    `data-static/us-employers.json`, or go in `templates/portals.example.yml`.
-7. After a first scheduled scan on the Mac, read which well-known employers did not
+6. After a first scheduled scan on the Mac, read which well-known employers did not
    answer and fix or drop those rows. Then add the ones listed as left out.
-8. Confirm the list above on the Mac.
+7. Confirm the list above on the Mac.
 
 ## Rules that still hold
 
