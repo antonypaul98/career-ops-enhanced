@@ -115,6 +115,31 @@ test("scan command honors the selected engine and bounded filters", () => {
   });
 });
 
+test("a saved full sweep keeps its own place in the company directories", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const { args } = buildScanCommand({ id, engine: "full", filters: {} });
+  assert.equal(args[args.indexOf("--rotate") + 1], id);
+  assert.equal(buildScanCommand({ id, engine: "portals", filters: {} }).args.includes("--rotate"), false);
+  const out = JSON.stringify({ companiesScanned: 50, rotation: { ashby: { next: 300, total: 3012 } } });
+  assert.deepEqual(scanCoverage("full", out), { failure: null, note: " Next scan starts at company: ashby 301 of 3012." });
+});
+
+test("a sweep stopped at the time limit is not recorded as an empty success", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "career-ops-scheduled-limit-"));
+  fs.writeFileSync(path.join(temp, "portals.yml"), "title_filter:\n  positive: [engineer]\nlocation_filter: {}\n", "utf8");
+  try {
+    let attempts = 0;
+    const result = executeJob(temp, { id: "11111111-1111-4111-8111-111111111111", engine: "full", filters: {} }, {
+      spawnFn: () => { attempts += 1; return { status: 0, stdout: "", stderr: "", error: Object.assign(new Error("spawnSync ETIMEDOUT"), { code: "ETIMEDOUT" }) }; },
+    });
+    assert.equal(attempts, 1);
+    assert.equal(result.state, "failed");
+    assert.match(result.message, /time limit/);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 test("scheduled overlay falls back to portal title keywords and preserves hard location blocks", () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "career-ops-scheduled-filters-"));
   fs.writeFileSync(path.join(temp, "portals.yml"), "title_filter:\n  positive: [engineer]\ntitle_filter_full:\n  positive: [architect]\nlocation_filter: {}\n", "utf8");

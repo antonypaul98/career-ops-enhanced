@@ -33,6 +33,7 @@
  *   node scan-ats-full.mjs --ats greenhouse,workday  # subset of sources
  *   node scan-ats-full.mjs --history-seeds --ats successfactors # scan history-derived boards
  *   node scan-ats-full.mjs --limit 200          # max companies per ATS (default: all)
+ *   node scan-ats-full.mjs --limit 200 --rotate daily # next 200 per ATS each run, remembered under this name
  *   node scan-ats-full.mjs --dry-run            # preview without writing files
  *   node scan-ats-full.mjs --dry-run --include-seen # preview current matches even if already tracked
  *   node scan-ats-full.mjs --liveness           # Playwright-verify matches before writing
@@ -71,6 +72,7 @@ import { loadHistoryAtsSeeds } from './history-ats-seeds.mjs';
 import { loadProviders } from './providers/_registry.mjs';
 import { employmentVerdict, sponsorshipVerdict, clearanceVerdict } from './lib/explore-qualifier.mjs';
 import { matchesExploreQualifications } from './lib/offer-qualification.mjs';
+import { ROTATION_SCOPE_RE, advanceRotation, boardAnswered, loadRotation, planRotation, saveRotation } from './lib/scan-rotation.mjs';
 
 // ── Config ──────────────────────────────────────────────────────────
 
@@ -121,6 +123,7 @@ const RESOLVER_FAILURE_LIMIT = 50;
 const CHECKPOINT_PATH = path.join(DATA_ROOT, 'data/cache/ats-full-checkpoint.json');
 const CHECKPOINT_EVERY = 500;
 const DEAD_BOARDS_PATH = path.join(DATA_ROOT, 'data/dead-boards.tsv');
+const ROTATION_PATH = path.join(DATA_ROOT, 'data/scan-rotation.json');
 
 export function loadCheckpoint(file = CHECKPOINT_PATH) {
   if (!existsSync(file)) return null;
@@ -314,12 +317,12 @@ export const SOURCES = {
 const KNOWN_FLAGS = [
   '--since', '--limit', '--ats', '--seeds', '--history-seeds', '--dry-run', '--liveness',
   '--verbose', '--md-out', '--json', '--include-undated', '--include-blacklisted',
-  '--include-seen', '--shuffle', '--resume', '--help', '-h',
+  '--include-seen', '--shuffle', '--rotate', '--resume', '--help', '-h',
 ];
 
 // Flags that consume the next argv token as a value (space-separated form —
 // the `--flag=value` form is self-contained and never needs this).
-const VALUE_FLAGS = ['--since', '--limit', '--ats', '--seeds', '--md-out'];
+const VALUE_FLAGS = ['--since', '--limit', '--ats', '--seeds', '--md-out', '--rotate'];
 
 const USAGE = `Usage:
   node scan-ats-full.mjs                      # scan all ATS directories, last 3 days
@@ -328,6 +331,7 @@ const USAGE = `Usage:
   node scan-ats-full.mjs --history-seeds       # also scan boards from local application history
   node scan-ats-full.mjs --history-seeds --ats successfactors # history-derived boards for this ATS
   node scan-ats-full.mjs --limit 200          # max companies per ATS (default: all)
+  node scan-ats-full.mjs --limit 200 --rotate daily # next 200 per ATS each run, remembered under this name
   node scan-ats-full.mjs --dry-run            # preview without writing files
   node scan-ats-full.mjs --dry-run --include-seen # preview current matches even if already tracked
   node scan-ats-full.mjs --liveness           # Playwright-verify matches before writing
@@ -411,6 +415,12 @@ export function parseArgs(argv) {
   if (includeSeen && !dryRun) {
     throw new Error('--include-seen is preview-only and requires --dry-run');
   }
+  const rotate = valueOf('--rotate');
+  if (rotate !== null || args.includes('--rotate')) {
+    if (!ROTATION_SCOPE_RE.test(rotate || '')) throw new Error('--rotate needs a name made of letters, digits, "-" or "_"');
+    if (limit === Infinity) throw new Error('--rotate requires --limit');
+    if (args.includes('--shuffle') || args.includes('--resume')) throw new Error('--rotate cannot be combined with --shuffle or --resume');
+  }
   return {
     sinceDays,
     limit,
@@ -427,6 +437,7 @@ export function parseArgs(argv) {
     includeBlacklisted: args.includes('--include-blacklisted'),
     includeSeen,
     shuffle: args.includes('--shuffle'),
+    rotate,
     resume: args.includes('--resume'),
   };
 }
@@ -959,7 +970,7 @@ async function main() {
       process.exit(1);
     }
     checkpoint = cp;
-  } else if (loadCheckpoint() && !opts.dryRun) {
+  } else if (loadCheckpoint() && !opts.dryRun && !opts.rotate) {
     console.error(`⚠️  Unfinished sweep checkpoint found at ${CHECKPOINT_PATH} — pass --resume to continue it; this fresh run will overwrite it.`);
   }
   // Resume reuses the ORIGINAL cutoff so the date window stays consistent
@@ -1096,6 +1107,24 @@ async function main() {
   // instead of passing for a fully-walked board.
   let cappedBoards = cc.cappedBoards || 0;
   const datasetStatus = {};
+  // A rotated run keeps its own place, so it neither writes nor clears the
+  // checkpoint of an unfinished manual sweep.
+  const useCheckpoint = !opts.dryRun && !opts.rotate;
+  const savedRotation = opts.rotate ? loadRotation(ROTATION_PATH, opts.rotate) : {};
+  const rotation = {};
+  let currentRotation = null; // position of the source still in progress
+  let stopping = false;
+  let finalizing = false;
+
+  const persistOffers = async (offers) => {
+    // appendToPipeline assumes the file exists (onboarding creates it) — cover fresh setups.
+    if (!existsSync(PIPELINE_PATH)) {
+      mkdirSync(path.dirname(PIPELINE_PATH), { recursive: true });
+      writeFileSync(PIPELINE_PATH, '# Pipeline\n\n## Pendientes\n', 'utf-8');
+    }
+    await appendToPipeline(offers);
+    await appendToScanHistory(offers, date);
+  };
 
   // Graceful stop for the web layer: it SIGTERMs us when its scan budget elapses
   // (see web/src/lib/core/scan-timeout.mjs). A full sweep only prints its result
@@ -1113,13 +1142,24 @@ async function main() {
   let curDeadSkipped = 0;
   if (opts.json) {
     let flushed = false;
-    process.on('SIGTERM', () => {
-      if (flushed) return;
+    process.on('SIGTERM', async () => {
+      if (flushed || (opts.rotate && finalizing)) return; // already saving: let it finish
       flushed = true;
+      stopping = true;
+      // A caller that timed out may have closed our pipes; a failed progress
+      // write must not kill the process before the matches are on disk.
+      process.stdout.on('error', () => {});
+      process.stderr.on('error', () => {});
       try {
-        const partial = filterBlacklistedOffers(newOffers, blacklist, {
-          includeBlacklisted: opts.includeBlacklisted,
-        }).offers.map((o) => ({
+        const kept = filterBlacklistedOffers(newOffers, blacklist, { includeBlacklisted: opts.includeBlacklisted })
+          .offers.filter((offer) => matchesQualificationFilter(offer, config?.qualification_filter));
+        let saved = false;
+        if (opts.rotate && !opts.dryRun) {
+          const reached = { ...rotation, ...currentRotation?.() };
+          if (kept.length) { await persistOffers(kept); saved = true; }
+          saveRotation(ROTATION_PATH, opts.rotate, reached);
+        }
+        const partial = kept.map((o) => ({
           company: o.company,
           title: o.title,
           url: o.url,
@@ -1132,6 +1172,7 @@ async function main() {
           date,
           sources: opts.ats,
           stoppedEarly: true,
+          saved,
           companiesAvailable: totalCompaniesAvailable,
           companiesScanned: Math.max(0, totalCompaniesScanned - (curEntries - curDone) - curDeadSkipped),
           capHit,
@@ -1142,7 +1183,7 @@ async function main() {
           offers: partial,
         }) + '\n', () => process.exit(0));
       } catch {
-        process.exit(0);
+        process.exit(opts.rotate ? 1 : 0);
       }
     });
   }
@@ -1228,7 +1269,28 @@ async function main() {
       continue;
     }
     const datasetHash = datasetFingerprint(list);
-    const entriesAll = sampleCompanies(list, opts.limit, opts.shuffle).map(source.toEntry).filter(Boolean);
+    const deadBoards = loadDeadBoards(DEAD_BOARDS_PATH);
+    let entriesAll;
+    let plan = null;
+    let keys = [];
+    if (opts.rotate) {
+      // Unusable directory rows are removed first: counted against the limit, a
+      // long run of them (see WORKDAY_JUNK_TENANT_RE) would leave empty scans.
+      const unique = new Map();
+      for (const raw of list) {
+        const entry = source.toEntry(raw);
+        if (entry) unique.set(String(raw), entry);
+      }
+      keys = [...unique.keys()];
+      const usable = [...unique.values()];
+      plan = planRotation({
+        keys, position: savedRotation[name], limit: opts.limit,
+        isRetired: (i) => shouldSkipDeadBoard(deadBoards, name, boardKey(usable[i])),
+      });
+      entriesAll = plan.order.map((i) => usable[i]);
+    } else {
+      entriesAll = sampleCompanies(list, opts.limit, opts.shuffle).map(source.toEntry).filter(Boolean);
+    }
 
     let startAt = 0;
     if (checkpoint && checkpoint.current?.name === name) {
@@ -1245,11 +1307,10 @@ async function main() {
     const entries = entriesAll.slice(startAt);
     totalCompaniesScanned += entries.length;
     curEntries = entries.length; curDone = 0; curErrors = 0; curDeadSkipped = 0;
-    log(`\n⚙  ${name} — ${entriesAll.length} companies${status !== 'ok' ? ` (dataset: ${status})` : ''}${startAt ? ` — resuming at ${startAt}` : ''}`);
+    log(`\n⚙  ${name} — ${entriesAll.length} companies${status !== 'ok' ? ` (dataset: ${status})` : ''}${startAt ? ` — resuming at ${startAt}` : ''}${plan ? ` — from company ${plan.start + 1} of ${keys.length}` : ''}`);
 
     let errors = 0;
     let deadBoardsSkipped = 0;
-    const deadBoards = loadDeadBoards(DEAD_BOARDS_PATH);
     let consecutiveResolverFailures = 0;
     let resolverOutage = false;
     // The board whose failure tripped the breaker. `name` is only the ATS
@@ -1262,10 +1323,17 @@ async function main() {
     let lastDone = 0;
     let lastResumeAt = 0;
     const truncated = [];
-    await parallelEach(entries, source.concurrency ?? CONCURRENCY, async (entry) => {
+    const unanswered = new Set();
+    const retired = new Set();
+    // An empty list means the directory itself failed to load; keep the place.
+    currentRotation = plan && keys.length
+      ? () => ({ [name]: advanceRotation({ keys, plan, position: savedRotation[name], completed: lastResumeAt, unanswered, retired }) })
+      : null;
+    await parallelEach(entries, source.concurrency ?? CONCURRENCY, async (entry, idx) => {
       const deadBoard = boardKey(entry);
       if (shouldSkipDeadBoard(deadBoards, name, deadBoard)) {
         deadBoardsSkipped++;
+        retired.add(idx);
         return;
       }
       try {
@@ -1292,6 +1360,7 @@ async function main() {
         // Mostly defunct boards in the public dataset — expected noise, so the
         // default stays quiet; --verbose surfaces per-board failures.
         errors++;
+        if (!boardAnswered(err)) unanswered.add(idx);
         recordBoardResult(deadBoards, name, deadBoard, err?.status);
         // A dead board and a dead resolver look identical one at a time; only
         // the *consecutive* run tells them apart, so any non-resolver outcome
@@ -1316,7 +1385,7 @@ async function main() {
       if (done % 200 === 0 || done === entries.length) {
         progress(`  ${done}/${entries.length} scanned, ${newOffers.length} total matches\r`);
       }
-      if (done % CHECKPOINT_EVERY === 0 && !opts.dryRun) {
+      if (done % CHECKPOINT_EVERY === 0 && useCheckpoint) {
         saveDeadBoardsBestEffort(deadBoards);
         writeCheckpoint({
           ...checkpointBase(),
@@ -1334,7 +1403,7 @@ async function main() {
           },
         });
       }
-    }, () => resolverOutage);
+    }, () => resolverOutage || stopping);
     // parallelEach reports a completed callback even when a retired board was
     // skipped, so remove those entries from the live scan total after the
     // source pass. The retired count remains visible separately.
@@ -1344,7 +1413,7 @@ async function main() {
     // holds every match from the partial first pass.
     // Skipped entirely under a resolver outage: retrying boards one by one is
     // more of exactly the traffic the breaker just stopped.
-    if (truncated.length && !resolverOutage) {
+    if (truncated.length && !resolverOutage && !stopping) {
       log(`\n  ↻ retrying ${truncated.length} truncated board(s) sequentially...`);
       for (const entry of truncated) {
         try {
@@ -1372,6 +1441,9 @@ async function main() {
         }
       }
     }
+    if (stopping) return; // the SIGTERM handler owns the result from here
+    Object.assign(rotation, currentRotation?.());
+    currentRotation = null;
     totalErrors += errors;
     totalRetiredBoardsSkipped += deadBoardsSkipped;
     if (!opts.dryRun) saveDeadBoardsBestEffort(deadBoards);
@@ -1393,7 +1465,7 @@ async function main() {
       // and --resume would replay all of them against the resolver that just
       // refused.
       let checkpointWritten = false;
-      if (!opts.dryRun) {
+      if (useCheckpoint) {
         checkpointWritten = writeCheckpoint({
           ...checkpointBase(),
           current: { name, resumeAt: startAt + lastResumeAt, datasetLen: list.length, datasetHash },
@@ -1414,7 +1486,7 @@ async function main() {
     // Source finished and folded into the totals — clear the live deltas so a
     // SIGTERM between sources reports the totals, not this source's slice twice.
     curEntries = 0; curDone = 0; curErrors = 0; curDeadSkipped = 0;
-    if (!opts.dryRun) {
+    if (useCheckpoint) {
       writeCheckpoint({ ...checkpointBase(), current: null, counters: snapshotCounters() });
     }
     log(`\n  done (${errors} unreachable boards, ${deadBoardsSkipped} retired boards skipped)`);
@@ -1443,6 +1515,8 @@ async function main() {
     }
   }
 
+  if (stopping) return;
+  finalizing = true;
   const blacklistResult = filterBlacklistedOffers(newOffers, blacklist, { includeBlacklisted: opts.includeBlacklisted });
   let offers = blacklistResult.offers.filter(offer => matchesQualificationFilter(offer, config?.qualification_filter));
   const droppedQualification = blacklistResult.offers.length - offers.length;
@@ -1492,13 +1566,7 @@ async function main() {
   // Persist (unless dry-run, or nothing to save).
   let saved = false;
   if (offers.length && !opts.dryRun) {
-    // appendToPipeline assumes the file exists (onboarding creates it) — cover fresh setups.
-    if (!existsSync(PIPELINE_PATH)) {
-      mkdirSync(path.dirname(PIPELINE_PATH), { recursive: true });
-      writeFileSync(PIPELINE_PATH, '# Pipeline\n\n## Pendientes\n', 'utf-8');
-    }
-    await appendToPipeline(offers);
-    await appendToScanHistory(offers, date);
+    await persistOffers(offers);
     saved = true;
     log(`\nResults saved to ${PIPELINE_PATH} and data/scan-history.tsv`);
 
@@ -1523,10 +1591,14 @@ async function main() {
     }
   }
 
+  // Only after the matches are on disk: a failed save must leave the position
+  // where it was, so the same companies are visited again.
+  if (opts.rotate && !opts.dryRun) saveRotation(ROTATION_PATH, opts.rotate, rotation);
+
   // Sweep completed — the checkpoint's job is done. A run the breaker stopped
   // did NOT complete: deleting here would destroy the resume point the outage
   // branch just wrote, which is the one case --resume exists for (#2283).
-  if (!opts.dryRun && !stoppedByOutage && existsSync(CHECKPOINT_PATH)) unlinkSync(CHECKPOINT_PATH);
+  if (useCheckpoint && !stoppedByOutage && existsSync(CHECKPOINT_PATH)) unlinkSync(CHECKPOINT_PATH);
 
   // The authoritative machine-readable result: lets a caller (e.g. the web)
   // tell a *degraded* scan (capped / stale dataset / undated dropped) apart
@@ -1546,6 +1618,7 @@ async function main() {
       // stat'ing the checkpoint file itself.
       stoppedByOutage,
       datasetStatus,
+      ...(opts.rotate ? { rotation: Object.fromEntries(Object.entries(rotation).map(([ats, p]) => [ats, { next: p.next, total: p.total, held: p.holds > 0, retry: p.retry.length }])) } : {}),
       postingsKept: offers.length,
       postingsDroppedNoDate: droppedNoDate,
       postingsFilteredBlacklist: blacklistResult.filteredBlacklist,

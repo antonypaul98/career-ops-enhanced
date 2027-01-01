@@ -27,12 +27,26 @@ Every commit of these is on main, so they can be closed without losing work:
 #74, #76, #77. The controls from #62 reached main through #64.
 #30, #46 and #55 are planning documents that are not on main.
 
+## Scheduled scan coverage
+
+- Each saved scan now continues through every company directory and wraps around,
+  with its own place per source in `data/scan-rotation.json`
+  (`scan-ats-full.mjs --rotate <name>`, used by the scheduler). Before, every run
+  re-read the first N names of an alphabetical list.
+- A run stopped at the 25-minute limit saves its roles and its place, and is
+  reported as stopped. Before, its roles were lost and it showed as a success.
+- Explore is unchanged: it already samples companies at random.
+- Tested with synthetic directories only. Live boards and the Mac are unverified.
+
 ## Next
 
-1. Confirm the list above on the Mac.
-2. `/api/version` reports the checkout's commit, not the running build, so it can
+1. Offer iCIMS, which the sweep already supports, in Explore and schedules. Then
+   BambooHR, also supported by the sweep.
+2. Widen the sweep one source at a time where a lawful public company list exists.
+3. `/api/version` reports the checkout's commit, not the running build, so it can
    name a version that is not being served. Report the build's own commit.
-3. Apply the #98 filters to the `portals` scan engine.
+4. Apply the #98 filters to the `portals` scan engine.
+5. Confirm the list above on the Mac.
 
 ## Rules that still hold
 

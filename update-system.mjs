@@ -266,6 +266,7 @@ const SYSTEM_PATHS = [
   'lib/scan-summary-marker.mjs',
   'lib/explore-qualifier.mjs',
   'lib/offer-qualification.mjs',
+  'lib/scan-rotation.mjs',
   'lib/is-main-module.mjs',
   'lib/mjs-files.mjs',
   'lib/scratch-dirs.mjs',

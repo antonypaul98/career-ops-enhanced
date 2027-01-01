@@ -123,7 +123,9 @@ export function buildScanCommand(job) {
   const limit = numericFilter(filters.limitPerAts, 150, 50, 500);
   return {
     script: "scan-ats-full.mjs",
-    args: ["--since", String(sinceDays), "--ats", ats, "--limit", String(limit), "--json"],
+    // Each saved scan keeps its own place in every company directory, because
+    // each has its own title filters.
+    args: ["--since", String(sinceDays), "--ats", ats, "--limit", String(limit), ...(job.id ? ["--rotate", job.id] : []), "--json"],
   };
 }
 
@@ -138,6 +140,13 @@ export function extractRolesFound(engine, stdout) {
   }
   const match = stdout.match(/New offers added:\s*(\d+)/i);
   return match ? Number(match[1]) : 0;
+}
+
+function rotationNote(rotation) {
+  const places = Object.entries(rotation || {})
+    .filter(([, place]) => Number.isInteger(place?.next) && place.total > 0)
+    .map(([ats, place]) => `${ats} ${place.next + 1} of ${place.total}`);
+  return places.length ? ` Next scan starts at company: ${places.join(", ")}.` : "";
 }
 
 /**
@@ -158,7 +167,8 @@ export function scanCoverage(engine, stdout) {
   if (result?.stoppedByOutage === true) {
     return { failure: `Scan stopped early: ${unreachable} job boards could not be reached.`, note: "" };
   }
-  return { failure: null, note: unreachable > 0 ? ` ${unreachable} of ${scanned} job boards could not be reached.` : "" };
+  const reached = unreachable > 0 ? ` ${unreachable} of ${scanned} job boards could not be reached.` : "";
+  return { failure: null, note: reached + rotationNote(result?.rotation) };
 }
 
 function writeJobPortals(root, job) {
@@ -240,6 +250,16 @@ export function executeJob(root, job, options = {}) {
           windowsHide: true,
         },
       );
+
+      // The sweep saves its matches and its place when stopped, then exits 0, and
+      // spawnSync has already dropped its output. Retrying would spend another
+      // full time limit; the next scheduled run carries on instead.
+      if (result.status === 0 && result.error?.code === "ETIMEDOUT") {
+        return {
+          state: "failed", attempt, rolesFound: 0, durationMs: Date.now() - startedAt,
+          message: "Scan reached its time limit. Roles found so far were saved and the next scan continues from there.",
+        };
+      }
 
       if (result.status === 0) {
         const rolesFound = extractRolesFound(job.engine || "full", result.stdout || "");
