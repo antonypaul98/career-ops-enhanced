@@ -22,6 +22,7 @@ export function sourceFromUrl(url: string): AtsSource | null {
   if (domainIs("ashbyhq.com")) return "ashby";
   if (domainIs("myworkdayjobs.com") || domainIs("workday.com")) return "workday";
   if (domainIs("icims.com")) return "icims";
+  if (domainIs("smartrecruiters.com")) return "smartrecruiters";
   if (domainIs("bamboohr.com")) return "bamboohr";
   return null;
 }

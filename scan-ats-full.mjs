@@ -7,7 +7,8 @@
  * inverts the direction: it walks public directories of companies per ATS
  * (Greenhouse, Lever, Ashby, Workday, iCIMS, BambooHR) and surfaces fresh
  * postings that match your portals.yml `title_filter` / `location_filter` —
- * no manual company curation needed.
+ * no manual company curation needed. SmartRecruiters has no public directory, so
+ * it checks the reviewed employers in data-static/us-employers.json instead.
  *
  * Optional `title_filter_full` in portals.yml overrides `title_filter` for
  * THIS scanner only, so the keywords tuned for scan.mjs's curated company
@@ -60,6 +61,7 @@ import ashby from './providers/ashby.mjs';
 import workday, { WORKDAY_TRUNCATED_REASON } from './providers/workday.mjs';
 import icims from './providers/icims.mjs';
 import bamboohr from './providers/bamboohr.mjs';
+import smartrecruiters from './providers/smartrecruiters.mjs';
 import { buildTitleFilter, buildTitleFilterOverrides, buildTitleFilterWithOverrides, buildLocationFilter, buildContentFilter, matchedTitleKeywords, loadSeenUrls, normalizeUrlForDedup, appendToPipeline, appendToScanHistory, findBlacklistEntry, loadBlacklist, parseSinceDays, PORTALS_PATH, PIPELINE_PATH, SCAN_HISTORY_PATH } from './scan.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { printScanSummaryHeader } from './lib/scan-summary-marker.mjs';
@@ -311,6 +313,19 @@ export const SOURCES = {
     dataset: `${DATASET_BASE}/bamboohr_companies.json`,
     toEntry: (slug) => SLUG_RE.test(String(slug))
       ? entryOnHost(String(slug), `https://${slug}.bamboohr.com/careers`, h => h === `${slug}.bamboohr.com`)
+      : null,
+  },
+  smartrecruiters: {
+    provider: smartrecruiters,
+    concurrency: SINGLE_HOST_CONCURRENCY,
+    // No public company list exists, so the reviewed employers ARE the source:
+    // they are checked on every run, with or without --us-employers.
+    dataset: null,
+    // An account that no longer exists can answer 200 with no postings (#4179),
+    // so an empty board is reported like one that did not answer.
+    emptyIsNoAnswer: true,
+    toEntry: (slug) => SLUG_RE.test(String(slug))
+      ? entryOnHost(String(slug), `https://jobs.smartrecruiters.com/${slug}`, h => h === 'jobs.smartrecruiters.com')
       : null,
   },
 };
@@ -1249,7 +1264,7 @@ async function main() {
   // Run-level, because resolverOutage below is per-source and long out of
   // scope by the time the checkpoint's fate is decided at the end of main().
   let stoppedByOutage = false;
-  const reviewed = opts.usEmployers ? loadReviewedEmployers() : {};
+  const allReviewed = loadReviewedEmployers();
   const employersChecked = [];
   const employersSilent = new Set();
 
@@ -1259,10 +1274,13 @@ async function main() {
     // source finished before the checkpoint was written still contributed its
     // companies to the sweep, so it must still count toward the availability /
     // cap figures the final report and --json output show.
-    const { list, status } = await loadCompanyList(name, source.dataset);
+    const reviewed = opts.usEmployers || !source.dataset ? allReviewed[name] : undefined;
+    const { list, status } = source.dataset
+      ? await loadCompanyList(name, source.dataset)
+      : { list: (reviewed || []).map((row) => row.board), status: reviewed?.length ? 'ok' : 'empty' };
     datasetStatus[name] = status;
     totalCompaniesAvailable += list.length;
-    if (opts.limit < list.length) capHit = true;
+    if (source.dataset && opts.limit < list.length) capHit = true;
     if (completedSources.has(name)) {
       log(`\n⚙  ${name} — already complete in resumed checkpoint, skipping`);
       continue;
@@ -1274,8 +1292,8 @@ async function main() {
     let keys = [];
     // Checked first on every run and on top of the limit. They are taken out of
     // the directory below, so they are neither read twice nor part of its place.
-    const pinned = reviewedEntries(reviewed[name], source.toEntry);
-    const pinnedIds = new Set((reviewed[name] || []).map((row) => boardId(row.board)));
+    const pinned = reviewedEntries(reviewed, source.toEntry);
+    const pinnedIds = new Set((reviewed || []).map((row) => boardId(row.board)));
     const directory = pinned.length ? list.filter((raw) => !pinnedIds.has(boardId(raw))) : list;
     if (opts.rotate) {
       // Unusable directory rows are removed first: counted against the limit, a
@@ -1311,7 +1329,7 @@ async function main() {
     const entries = entriesAll.slice(startAt);
     totalCompaniesScanned += entries.length;
     curEntries = entries.length; curDone = 0; curErrors = 0; curDeadSkipped = 0;
-    log(`\n⚙  ${name} — ${entriesAll.length} companies${status !== 'ok' ? ` (dataset: ${status})` : ''}${startAt ? ` — resuming at ${startAt}` : ''}${plan ? ` — from company ${plan.start + 1} of ${keys.length}` : ''}`);
+    log(`\n⚙  ${name} — ${entriesAll.length} companies${status !== 'ok' ? ` (dataset: ${status})` : ''}${startAt ? ` — resuming at ${startAt}` : ''}${plan && keys.length ? ` — from company ${plan.start + 1} of ${keys.length}` : ''}`);
 
     let errors = 0;
     let deadBoardsSkipped = 0;
@@ -1348,6 +1366,7 @@ async function main() {
         await withTimeout((async () => {
           const jobs = await source.provider.fetch(entry, ctx);
           recordBoardResult(deadBoards, name, deadBoard, 200);
+          if (source.emptyIsNoAnswer && !jobs.length && idx < pinned.length) employersSilent.add(entry.name);
           consecutiveResolverFailures = 0;
           // Only 'transient' is worth a sequential retry — 'structural' means
           // the board hit a fixed bound (facet-split slice/depth/page budget)

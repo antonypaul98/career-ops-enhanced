@@ -53,6 +53,22 @@ Every commit of these is on main, so they can be closed without losing work:
   Snowflake, Notion, Cursor, Pinterest, Airbnb, Instacart, Roblox, SoFi, Rubrik,
   HPE, Target, Home Depot, T-Mobile, Equinix, Broadcom, Fiserv, Fidelity, Vanguard.
 
+## SmartRecruiters
+
+- Explore and scheduled scans now offer SmartRecruiters, on for new searches. Searches
+  and scans saved earlier keep their own source list: edit one and tick it.
+- No public company list exists for it, so the source is 20 reviewed employers in
+  `data-static/us-employers.json` (ServiceNow, Visa, Experian, City of New York and
+  others). All are read on every run, outside the company limit and the rotation.
+- The reader ignored the publish date, so a fresh-only sweep would have dropped every
+  role. It is read now, and the country code is spelled out.
+- A role is scored from the public Posting API record, only when marked active.
+- An employer whose board is empty is named as "no answer": a closed account may answer
+  with zero jobs. Palo Alto Networks and San Francisco have the oldest evidence.
+- Basis: the public Posting API in developers.smartrecruiters.com/docs/endpoints and
+  /docs/objects. No usage terms or limit are stated there. Its robots.txt and the live
+  feed could not be read from the build environment, so nothing here is confirmed live.
+
 ## iCIMS
 
 - Explore and scheduled scans now offer iCIMS (about 10,100 employer boards in the
@@ -113,10 +129,12 @@ Every commit of these is on main, so they can be closed without losing work:
    name a version that is not being served. Report the build's own commit.
 4. A `portals` scan whose every board failed is still recorded as a success
    (`scanCoverage` in `web/scripts/scheduled-jobs-runner.mjs` only checks the full sweep).
-5. No public company list exists for SmartRecruiters, Workable, Jobvite, Rippling,
-   Oracle or SuccessFactors in the directory used now (404 on 2027-01-01).
-   Reviewed employers on these need their own entry type in
-   `data-static/us-employers.json`, or go in `templates/portals.example.yml`.
+5. Add Oracle Recruiting the same way (`dataset: null` in `SOURCES`, rows in
+   `data-static/us-employers.json`). Public job links found on 2027-01-01: JPMorgan
+   `jpmc.fa.oraclecloud.com` CX_1001, Oracle `eeho.fa.us2.oraclecloud.com` jobsearch, Ford
+   `efds.fa.em5.oraclecloud.com` CX_1, Macy's `ebwh.fa.us2.oraclecloud.com` CX_1001. Read
+   each robots.txt first, or leave it unticked. Workable, Jobvite, Rippling and
+   SuccessFactors have no public list either (404 on 2027-01-01).
 6. After a first scheduled scan on the Mac, read which well-known employers did not
    answer and fix or drop those rows. Then add the ones listed as left out.
 7. Confirm the list above on the Mac.
