@@ -19,6 +19,13 @@ test('SmartRecruiters is on for a new search and labelled by its real host only'
   for (const url of ['https://smartrecruiters.com.evil.example/a/1', 'https://notsmartrecruiters.com/a/1']) assert.equal(sourceFromUrl(url), null);
 });
 
+test('Rippling is offered but only used when chosen, and labelled by its real host only', () => {
+  assert.ok(ATS_SOURCES.includes('rippling'));
+  assert.ok(!DEFAULT_FILTERS.ats.includes('rippling'));
+  assert.equal(sourceFromUrl('https://ats.rippling.com/example/jobs/1'), 'rippling');
+  for (const url of ['https://ats.rippling.com.evil.example/a', 'https://www.rippling.com/careers']) assert.equal(sourceFromUrl(url), null);
+});
+
 test('BambooHR is offered but only used when chosen, and the choice survives a shared link', () => {
   assert.ok(ATS_SOURCES.includes('bamboohr'));
   assert.ok(!DEFAULT_FILTERS.ats.includes('bamboohr'));

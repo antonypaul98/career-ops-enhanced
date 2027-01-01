@@ -7,8 +7,8 @@
  * inverts the direction: it walks public directories of companies per ATS
  * (Greenhouse, Lever, Ashby, Workday, iCIMS, BambooHR) and surfaces fresh
  * postings that match your portals.yml `title_filter` / `location_filter` —
- * no manual company curation needed. SmartRecruiters has no public directory, so
- * it checks the reviewed employers in data-static/us-employers.json instead.
+ * no manual company curation needed. SmartRecruiters and Rippling have no public
+ * directory, so they check the reviewed employers in data-static/us-employers.json instead.
  *
  * Optional `title_filter_full` in portals.yml overrides `title_filter` for
  * THIS scanner only, so the keywords tuned for scan.mjs's curated company
@@ -62,6 +62,7 @@ import workday, { WORKDAY_TRUNCATED_REASON } from './providers/workday.mjs';
 import icims from './providers/icims.mjs';
 import bamboohr from './providers/bamboohr.mjs';
 import smartrecruiters from './providers/smartrecruiters.mjs';
+import rippling from './providers/rippling.mjs';
 import { buildTitleFilter, buildTitleFilterOverrides, buildTitleFilterWithOverrides, buildLocationFilter, buildContentFilter, matchedTitleKeywords, loadSeenUrls, normalizeUrlForDedup, appendToPipeline, appendToScanHistory, findBlacklistEntry, loadBlacklist, parseSinceDays, PORTALS_PATH, PIPELINE_PATH, SCAN_HISTORY_PATH } from './scan.mjs';
 import { createCopyCheck } from './lib/same-opening.mjs';
 import { localToday } from './lib/local-today.mjs';
@@ -329,6 +330,16 @@ export const SOURCES = {
     emptyIsNoAnswer: true,
     toEntry: (slug) => SLUG_RE.test(String(slug))
       ? entryOnHost(String(slug), `https://jobs.smartrecruiters.com/${slug}`, h => h === 'jobs.smartrecruiters.com')
+      : null,
+  },
+  rippling: {
+    provider: rippling,
+    concurrency: SINGLE_HOST_CONCURRENCY,
+    dataset: null, // no public company list, as for smartrecruiters
+    // The provider reports a board it could not read as an empty list.
+    emptyIsNoAnswer: true,
+    toEntry: (slug) => SLUG_RE.test(String(slug))
+      ? entryOnHost(String(slug), `https://ats.rippling.com/${slug}`, h => h === 'ats.rippling.com')
       : null,
   },
 };

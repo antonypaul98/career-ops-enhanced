@@ -396,3 +396,39 @@ test('a SmartRecruiters posting that is inactive, unstated, thin, mismatched or 
   await assert.rejects(fetchPostingSnapshot(smartUrl, smartTransport(null)), /smartrecruiters_detail/);
   await assert.rejects(fetchPostingSnapshot(smartUrl, smartTransport(smartPosting, 404)), /http_status/);
 });
+
+// A Rippling record does not say whether it is open; the employer's board does.
+const ripplingId = '43c8b8ab-0000-4351-8a7b-446070e60001';
+const ripplingUrl = `https://ats.rippling.com/example/jobs/${ripplingId}`;
+const ripplingDetail = { uuid: ripplingId, name: 'Platform Engineer', companyName: 'Example Co', workLocations: ['Austin, TX'],
+  createdOn: '2026-12-30T10:00:00-07:00', employmentType: { label: 'SALARIED_FT', id: 'Salaried, full-time' }, activeJobApplication: { secretForm: true },
+  description: { company: '<p>Synthetic employer.</p>', role: '<p>' + 'Build and run the synthetic delivery platform. '.repeat(8) + '</p>' } };
+const ripplingItem = { id: ripplingId, name: 'Platform Engineer', url: ripplingUrl };
+function ripplingTransport(detail = ripplingDetail, items = [ripplingItem]) {
+  const calls = [];
+  return { calls, request(target, options, callback) {
+    calls.push(String(target));
+    return smartTransport(String(target).includes('/jobs?') ? { items } : detail).request(target, options, callback);
+  } };
+}
+
+test('a Rippling posting on its employer board is scored from its own record', async () => {
+  for (const link of [ripplingUrl, ripplingUrl.replace('/example/', '/en-GB/example/')]) {
+    const t = ripplingTransport();
+    const snapshot = await fetchPostingSnapshot(link, t);
+    assert.deepEqual(t.calls, ['https://ats.rippling.com/api/v2/board/example/jobs?page=0&pageSize=1000', `https://ats.rippling.com/api/v2/board/example/jobs/${ripplingId}`]);
+    assert.deepEqual([snapshot.url, snapshot.title, snapshot.company], [link, 'Platform Engineer', 'Example Co']);
+    const jd = JSON.parse(snapshot.text);
+    assert.deepEqual([jd.workLocations, jd.employmentType], [['Austin, TX'], 'Salaried, full-time']);
+    assert.match(jd.description, /synthetic delivery platform[\s\S]*Synthetic employer/);
+    assert.equal(snapshot.text.includes('secretForm'), false);
+  }
+});
+
+test('a Rippling posting that is off the board, thin, closed or mismatched is refused', async () => {
+  for (const items of [[], null, [{ ...ripplingItem, name: 'Other' }], [{ ...ripplingItem, url: ripplingUrl.replace('example', 'other') }]])
+    await assert.rejects(fetchPostingSnapshot(ripplingUrl, ripplingTransport(ripplingDetail, items)), /rippling_detail/);
+  for (const change of [{ uuid: 'x' }, { name: '' }, { companyName: '' }, { description: null }, { description: { role: '<p>Soon</p>' } },
+    { description: { role: ripplingDetail.description.role + ' This position is closed and no longer accepting applications.' } }])
+    await assert.rejects(fetchPostingSnapshot(ripplingUrl, ripplingTransport({ ...ripplingDetail, ...change })), /rippling_detail/);
+});

@@ -1,5 +1,5 @@
 {
-  "about": "US employers whose own hiring board is checked on every US-only search. A row is added only when a public job link (evidence) ties the board to the employer and the board is in the public company directory scan-ats-full.mjs uses. SmartRecruiters has no such directory, so its rows are the whole source. Evidence links come from a web search index and may have closed since; they show whose board it is, not that a job is open.",
+  "about": "US employers whose own hiring board is checked on every US-only search. A row is added only when a public job link (evidence) ties the board to the employer and the board is in the public company directory scan-ats-full.mjs uses. SmartRecruiters and Rippling have no such directory, so their rows are the whole source. Evidence links come from a web search index and may have closed since; they show whose board it is, not that a job is open.",
   "reviewed": "2027-01-01",
   "employers": [
     {"name":"Affirm","ats":"greenhouse","board":"affirm","evidence":"https://job-boards.greenhouse.io/affirm/jobs/7822393003"},
@@ -134,6 +134,28 @@
     {"name":"ServiceNow","ats":"smartrecruiters","board":"ServiceNow","evidence":"https://jobs.smartrecruiters.com/ServiceNow/744000146828569--staff-data-platform-software-engineer"},
     {"name":"Versant","ats":"smartrecruiters","board":"Versant3","evidence":"https://jobs.smartrecruiters.com/Versant3/744000137544559-senior-data-engineer"},
     {"name":"Visa","ats":"smartrecruiters","board":"Visa","evidence":"https://jobs.smartrecruiters.com/Visa/744000122509268-sr-sw-engineer"},
-    {"name":"Western Digital","ats":"smartrecruiters","board":"WesternDigital","evidence":"https://jobs.smartrecruiters.com/WesternDigital/744000160973301-software-engineer"}
+    {"name":"Western Digital","ats":"smartrecruiters","board":"WesternDigital","evidence":"https://jobs.smartrecruiters.com/WesternDigital/744000160973301-software-engineer"},
+    {"name":"Aalyria","ats":"rippling","board":"aalyria-careers","evidence":"https://ats.rippling.com/aalyria-careers/jobs/035ea1ae-1c7b-4871-b64a-25a5b9c87c5e"},
+    {"name":"Accelerant","ats":"rippling","board":"accelerant","evidence":"https://ats.rippling.com/accelerant/jobs/ab6a4286-37a7-473e-8588-dfe4c49ef4af"},
+    {"name":"Aerospike","ats":"rippling","board":"aerospike-inc","evidence":"https://ats.rippling.com/aerospike-inc/jobs/1c91a4f8-cb2e-4d41-85ab-e14958f1b9df"},
+    {"name":"Albert Invent","ats":"rippling","board":"albert-invent-corp","evidence":"https://ats.rippling.com/albert-invent-corp/jobs/41a36935-f26e-491e-97fd-16e7642a9734"},
+    {"name":"Arcadia","ats":"rippling","board":"arcadiacareers","evidence":"https://ats.rippling.com/arcadiacareers/jobs/33cabf22-a280-4e87-8b34-cb9f5ee6bb87"},
+    {"name":"CBTS","ats":"rippling","board":"cbts","evidence":"https://ats.rippling.com/cbts/jobs/32c58e0a-42c6-4123-a237-0234db564916"},
+    {"name":"Cerby","ats":"rippling","board":"cerby","evidence":"https://ats.rippling.com/cerby/jobs/71c88fe2-9588-4711-9339-95f1af7ce050"},
+    {"name":"InRule Technology","ats":"rippling","board":"inrule","evidence":"https://ats.rippling.com/inrule/jobs/0c0e4c16-8005-4833-8b6e-03929891b95b"},
+    {"name":"LegitScript","ats":"rippling","board":"legitscript-careers","evidence":"https://ats.rippling.com/legitscript-careers/jobs/df528c5b-42bc-485e-8cc7-dd9a3b947756"},
+    {"name":"NOCD","ats":"rippling","board":"nocd","evidence":"https://ats.rippling.com/nocd/jobs/6814cbd8-3709-4376-8dbf-f727b08ed8b5"},
+    {"name":"Opendoor","ats":"rippling","board":"opendoor","evidence":"https://ats.rippling.com/opendoor/jobs/4ae52502-e460-4c22-9226-8cf4c0946d57"},
+    {"name":"Overland AI","ats":"rippling","board":"overland-ai","evidence":"https://ats.rippling.com/overland-ai/jobs/d2f72f4c-20a5-49ca-bd14-a5cc71c724df"},
+    {"name":"Peach","ats":"rippling","board":"peach-finance","evidence":"https://ats.rippling.com/peach-finance/jobs/a22458a4-5d0b-4a7d-ad51-ca2468e745ee"},
+    {"name":"Positron AI","ats":"rippling","board":"positron","evidence":"https://ats.rippling.com/positron/jobs/539aa3ee-2af1-456f-9aa8-29498163f99e"},
+    {"name":"Praia Health","ats":"rippling","board":"praia-health","evidence":"https://ats.rippling.com/praia-health/jobs/5c512f51-a108-410b-9c5c-d1c3e3e36128"},
+    {"name":"PreVeil","ats":"rippling","board":"preveil","evidence":"https://ats.rippling.com/preveil/jobs/4a39f654-0973-4cbf-9a32-c427bf257ac6"},
+    {"name":"Root Insurance","ats":"rippling","board":"joinroot","evidence":"https://ats.rippling.com/joinroot/jobs/7ebf4e4a-2f22-4694-90c0-d76e157ed819"},
+    {"name":"Sight Machine","ats":"rippling","board":"sightmachine","evidence":"https://ats.rippling.com/sightmachine/jobs/6f921033-549c-4196-b818-c112dfd6457f"},
+    {"name":"Spectro Cloud","ats":"rippling","board":"spectrocloud","evidence":"https://ats.rippling.com/spectrocloud/jobs/eb06fcf4-7264-4807-8263-0f3c35381400"},
+    {"name":"SumerSports","ats":"rippling","board":"sumersports","evidence":"https://ats.rippling.com/sumersports/jobs/865ada60-98e0-4c60-867d-7765474132cb"},
+    {"name":"Webull","ats":"rippling","board":"webull","evidence":"https://ats.rippling.com/webull/jobs/63b80de0-5060-418c-b36a-82ae7fcbd4b9"},
+    {"name":"Wherobots","ats":"rippling","board":"wherobots","evidence":"https://ats.rippling.com/wherobots/jobs/80f5edcd-57e3-4b06-a00c-47ce31456ae9"}
   ]
 }

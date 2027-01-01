@@ -73,6 +73,24 @@ Every commit of these is on main, so they can be closed without losing work:
   /docs/objects. No usage terms or limit are stated there. Its robots.txt and the live
   feed could not be read from the build environment, so nothing here is confirmed live.
 
+## Rippling
+
+- Explore and scheduled scans now offer Rippling, read from 22 reviewed US employers
+  (Opendoor, Root Insurance, Webull, Aerospike, Spectro Cloud, CBTS and others). No public
+  company list exists. It is NOT ticked by default: its robots.txt and terms could not be
+  read from the build environment (developer.rippling.com/documentation/job-board-api came
+  back without its text).
+- The list has no dates, so a fresh-only sweep would have dropped every role. A role that
+  passes the title and place filters is now dated from its own record, which also gives the
+  job text and employment type.
+- The record has no open/closed field. A role is scored only when it is also on the
+  employer's current board, under the same title.
+- Each employer name and a US place was read on its own posting page on 2027-01-01, mostly
+  from stored copies dated October 2026. Root Insurance was read from its board page. The
+  record's fields come from one real public record. No scan has run against a live board.
+- Left out: Malwarebytes, Anaconda, SmartSuite, Closinglock and Rippling itself (the link
+  redirected, or the job was gone), Pythian and Corva (the posting read was not in the US).
+
 ## Same job on two sources
 
 - A job an employer lists on two hiring systems (Visa is read from both Workday and
@@ -157,14 +175,17 @@ Every commit of these is on main, so they can be closed without losing work:
 
 1. From a machine that can reach it, read `https://<employer>.bamboohr.com/robots.txt`
    and one `/careers/<id>/detail`. If both agree with the above, add BambooHR to
-   `DEFAULT_ATS` in `web/src/lib/explore.ts`; if robots.txt forbids it, remove it.
+   `DEFAULT_ATS` in `web/src/lib/explore.ts`; if robots.txt forbids it, remove it. Do the
+   same for Rippling with `https://ats.rippling.com/robots.txt` and the page named above.
 2. Widen the sweep one source at a time where a lawful public company list exists.
 3. Do not offer Oracle Recruiting as a source: Oracle's documentation marks these job
    endpoints "only for Oracle internal use" (docs.oracle.com, Recruiting CE Job
    Requisitions, read 2027-01-01). `providers/oraclecloud.mjs` stays for boards a user adds
-   to `portals.yml`. Workable, Jobvite, Rippling and SuccessFactors have no public company
-   list (404 on 2027-01-01): reviewed rows, as for SmartRecruiters, are the way in, once
-   the terms of each public feed have been read.
+   to `portals.yml`. Workable, Jobvite and SuccessFactors have no public company list (404
+   on 2027-01-01): reviewed rows, as for SmartRecruiters, are the way in, once the terms of
+   each public feed have been read. Workable's help centre does document a public feed of
+   published jobs (help.workable.com article 115012771647, no terms or limits stated), but
+   three searches of its postings found mostly staffing agencies and small firms.
 4. After a first scheduled scan on the Mac, open Portals, see which well-known employers
    did not answer and fix or drop those rows. Then add the ones listed as left out.
 5. Confirm the list above on the Mac.

@@ -6,10 +6,10 @@
 
 export type EmploymentKind = "c2c" | "full_time" | "unknown";
 
-export type AtsSource = "greenhouse" | "lever" | "ashby" | "workday" | "icims" | "smartrecruiters" | "bamboohr";
-export const ATS_SOURCES: AtsSource[] = ["greenhouse", "lever", "ashby", "workday", "icims", "smartrecruiters", "bamboohr"];
-// Ticked for a new search. BambooHR is opt-in: its robots.txt and terms have not
-// been confirmed yet (PROJECT_STATE.md).
+export type AtsSource = "greenhouse" | "lever" | "ashby" | "workday" | "icims" | "smartrecruiters" | "bamboohr" | "rippling";
+export const ATS_SOURCES: AtsSource[] = ["greenhouse", "lever", "ashby", "workday", "icims", "smartrecruiters", "bamboohr", "rippling"];
+// Ticked for a new search. BambooHR and Rippling are opt-in: their robots.txt and
+// terms have not been confirmed yet (PROJECT_STATE.md).
 export const DEFAULT_ATS: AtsSource[] = ["greenhouse", "lever", "ashby", "workday", "icims", "smartrecruiters"];
 export const ATS_LABEL: Record<AtsSource, string> = {
   greenhouse: "Greenhouse",
@@ -19,6 +19,7 @@ export const ATS_LABEL: Record<AtsSource, string> = {
   icims: "iCIMS",
   smartrecruiters: "SmartRecruiters",
   bamboohr: "BambooHR",
+  rippling: "Rippling",
 };
 
 /** The full UI filter state. The keyword/location lists mirror scan.mjs's

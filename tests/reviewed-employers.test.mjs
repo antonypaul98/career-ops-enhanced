@@ -30,7 +30,7 @@ test('every listed board is usable, unique, and backed by a link on that same bo
     assert.equal(host(evidence.hostname), host(board.hostname), row.name);
     assert.ok(evidence.pathname.toLowerCase().split('/').includes(board.pathname.slice(1).toLowerCase()), `${row.name}: evidence is another board`);
     // A bare board page does not show whose board it is; a posting does.
-    assert.match(evidence.pathname, row.ats === 'greenhouse' ? /\/jobs\/\d+$/ : row.ats === 'workday' ? /\/job\/.+_[\w-]+$/ : /^\/[^/]+\/[^/]+$/, `${row.name}: evidence is not one job`);
+    assert.match(evidence.pathname, row.ats === 'greenhouse' ? /\/jobs\/\d+$/ : row.ats === 'workday' ? /\/job\/.+_[\w-]+$/ : row.ats === 'rippling' ? /^\/[^/]+\/jobs\/[0-9a-f-]{36}$/ : /^\/[^/]+\/[^/]+$/, `${row.name}: evidence is not one job`);
   }
 });
 

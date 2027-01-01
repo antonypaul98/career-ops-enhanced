@@ -16,8 +16,15 @@
 // one page under that cap. Still paginated below with its own page-count
 // ceiling — never trusting the source's own `totalPages` alone — for the
 // rare tenant whose board exceeds one page.
+//
+// List items carry no date. `enrichDate` reads one posting's own record, which has
+// `createdOn`, `jsonLd.datePosted`, `employmentType: { label, id }` and
+// `description: { company, role }` (HTML):
+//   GET https://ats.rippling.com/api/v2/board/<slug>/jobs/<uuid>
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
+import { explicitEmploymentType } from './_config-utils.mjs';
+import { htmlToText } from './_html-to-text.mjs';
 
 const CAREERS_HOST = 'ats.rippling.com';
 const API_BASE = `https://${CAREERS_HOST}/api/v2/board`;
@@ -66,6 +73,21 @@ function resolveSlug(entry) {
   const segment = parsed.pathname.split('/').filter(Boolean)[0] || '';
   if (!SLUG_RE.test(segment)) return null;
   return segment;
+}
+
+/**
+ * The API addresses behind a public posting link,
+ * `https://ats.rippling.com[/<locale>]/<slug>/jobs/<uuid>`. Null for anything else.
+ * @param {string} value
+ */
+export function ripplingPosting(value) {
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (url.protocol !== 'https:' || url.host !== CAREERS_HOST || url.username || url.password) return null;
+  const match = url.pathname.match(/^(?:\/[a-z]{2}-[A-Z]{2})?\/([^/]+)\/jobs\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/);
+  if (!match || !SLUG_RE.test(match[1])) return null;
+  const [, slug, id] = match;
+  return { slug, id, listUrl: apiUrlForSlug(slug, 0), detailUrl: `${API_BASE}/${slug}/jobs/${id}` };
 }
 
 /** Build one page's board API URL for a validated slug. */
@@ -226,5 +248,27 @@ export default {
     }
 
     return jobs;
+  },
+
+  /**
+   * Date one undated job from its own record, which also carries the job text and
+   * the employment type. Called by scan-ats-full.mjs only for roles that already
+   * passed the title and location filters; a failure leaves the job undated.
+   * @param {{url: string, postedAt?: number, description?: string, employmentType?: string}} job
+   * @param {import('./_types.js').ProviderCtx} ctx
+   */
+  async enrichDate(job, ctx) {
+    const posting = ripplingPosting(job.url);
+    if (!posting) return;
+    const detail = /** @type {any} */ (await ctx.fetchJson(posting.detailUrl, { redirect: 'error' }));
+    if (detail?.uuid !== posting.id) return;
+    const posted = [detail.jsonLd?.datePosted, detail.createdOn]
+      .map((v) => (typeof v === 'string' ? Date.parse(v) : NaN)).find(Number.isFinite);
+    if (posted !== undefined) job.postedAt = posted;
+    const description = [detail.description?.role, detail.description?.company]
+      .map((v) => (typeof v === 'string' ? htmlToText(v) : '')).filter(Boolean).join('\n\n');
+    if (description) job.description = description;
+    // `id` is the readable form ("Salaried, full-time"); `label` is a code.
+    Object.assign(job, explicitEmploymentType(detail.employmentType?.id, detail.employmentType?.label));
   },
 };
