@@ -277,3 +277,41 @@ test('Workday failures report a sanitized stage and code without the URL or resp
     });
   }
 });
+
+// Public iCIMS links answer with a frame; the JobPosting is on the in_iframe=1 page.
+const icimsUrl = 'https://careers-example.icims.com/jobs/1234/platform-engineer/job';
+function icimsTransport(value, visible = job.description.repeat(3) + ' Apply for this job online') {
+  const calls = [];
+  return { calls, request(target, _options, callback) {
+    calls.push(String(target));
+    const framed = new URL(target).searchParams.get('in_iframe') === '1';
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    req.end = () => queueMicrotask(() => {
+      const res = new PassThrough();
+      res.statusCode = 200; res.headers = { 'content-type': 'text/html' };
+      callback(res);
+      res.end(framed ? '<main>' + visible + '</main><script type="application/ld+json">' + JSON.stringify(value) + '</script>' : '<iframe id="icims_content_iframe"></iframe>');
+    });
+    return req;
+  } };
+}
+
+test('an iCIMS posting is read from its inner page and kept under its public link', async () => {
+  for (const own of [icimsUrl, icimsUrl + '?in_iframe=1&mobile=false', undefined]) {
+    const t = icimsTransport({ ...job, url: own });
+    const snapshot = await fetchPostingSnapshot(icimsUrl, t);
+    assert.equal(snapshot.url, icimsUrl);
+    assert.deepEqual(t.calls, [icimsUrl + '?in_iframe=1']);
+  }
+});
+
+test('an iCIMS page describing another posting or another employer host is refused', async () => {
+  for (const own of [icimsUrl.replace('1234', '9999'), icimsUrl.replace('careers-example', 'careers-other'), 'https://example.com/jobs/1234/platform-engineer/job'])
+    await assert.rejects(fetchPostingSnapshot(icimsUrl, icimsTransport({ ...job, url: own })), /failed safely/);
+});
+
+test('a closed or contentless iCIMS inner page is still refused', async () => {
+  for (const visible of ['', 'This position is closed and no longer accepting applications.'])
+    await assert.rejects(fetchPostingSnapshot(icimsUrl, icimsTransport({ ...job, url: icimsUrl }, visible)), /failed safely/);
+});

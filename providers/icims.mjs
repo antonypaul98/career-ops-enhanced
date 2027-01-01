@@ -206,13 +206,23 @@ export default {
       const loc = pickLocation(nodes);
       if (loc) job.location = loc;
     }
+    // The sweep only knows the directory's host name ("careers-acmefreight"); the
+    // posting states who is hiring. A name the user chose never reaches this hook.
+    const employer = pickEmployer(nodes);
+    if (employer) job.company = employer;
   },
 };
 
 // ISO country codes are what iCIMS emits, but location_filter matches on the
 // words a human wrote in portals.yml ("Canada", "United States"), so a bare
 // "US" would sail past a block list that spells the country out.
-const COUNTRY_NAMES = { US: 'United States', CA: 'Canada' };
+// Every other code is spelled out too: left as a code, "Bengaluru, KA, IN" reads
+// as Indiana and "Berlin, DE" as Delaware to a filter looking for US states.
+const REGION_NAMES = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+function countryName(value) {
+  if (!/^[a-z]{2}$/i.test(value)) return value;
+  try { return REGION_NAMES.of(value.toUpperCase()) || value; } catch { return value; }
+}
 
 // From flattened JSON-LD nodes, build "Locality, Region, Country" out of the
 // first jobLocation entry (across all JobPosting nodes) that yields any usable
@@ -237,10 +247,20 @@ function pickLocation(nodes) {
       const parts = [
         clean(addr.addressLocality),
         clean(addr.addressRegion),
-        COUNTRY_NAMES[country.toUpperCase()] || country,
+        countryName(country),
       ].filter(Boolean);
       if (parts.length) return parts.join(', ');
     }
+  }
+  return null;
+}
+
+function pickEmployer(nodes) {
+  for (const node of nodes) {
+    const name = node?.hiringOrganization?.name;
+    if (typeof name !== 'string') continue;
+    const clean = decodeEntities(name).replace(/\s+/g, ' ').trim();
+    if (clean && !/^(?:unavailable|n\/?a)$/i.test(clean)) return clean;
   }
   return null;
 }

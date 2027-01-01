@@ -20,7 +20,8 @@ export function usLocationVerdict(location) {
   if (typeof location !== "string" || !location.trim()) return "unknown";
   const s = location.trim();
   // Global or cross-border roles are not exclusively US, even if US is listed.
-  if (NON_US.test(s) || /\b(?:worldwide|global|anywhere|international)\b/i.test(s)) return "non_us";
+  // "New Mexico" is a US state, not Mexico (same exception as scan.mjs).
+  if (NON_US.test(s.replace(/\bnew\s+mexico\b/gi, "")) || /\b(?:worldwide|global|anywhere|international)\b/i.test(s)) return "non_us";
   if (COUNTRY_US.test(s) || /\bWashington\s+State\b/i.test(s) ||
       STATES_RE.test(s) || STATE_CODES_RE.test(s) ||
       /\b(?:Atlanta|Savannah),?\s+Georgia\b/i.test(s)) return "us";

@@ -199,7 +199,7 @@ test("scheduled scan never starts without title keywords", () => {
 
 test("scan command treats null and empty numeric filters as absent", () => {
   assert.deepEqual(buildScanCommand({ engine: "full", filters: { sinceDays: null, limitPerAts: "" } }).args, [
-    "--since", "7", "--ats", "greenhouse,lever,ashby,workday", "--limit", "150", "--json",
+    "--since", "7", "--ats", "greenhouse,lever,ashby,workday,icims", "--limit", "150", "--json",
   ]);
 });
 

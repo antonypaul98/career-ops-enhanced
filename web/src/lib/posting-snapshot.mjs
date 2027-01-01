@@ -86,6 +86,25 @@ export function retrievePosting(url, { signal, timeoutMs = 15_000, maxBytes = 1_
 
 /** @typedef {{url: string, title: string, company: string, text: string, verification: string, sha256: string}} PostingSnapshot */
 
+// An iCIMS posting link answers with an empty frame around the real page. The
+// posting itself, with its JobPosting record, is the same path with in_iframe=1.
+function icimsPosting(value) {
+  const url = postingUrl(value);
+  return url.hostname.endsWith('.icims.com') && /^\/jobs\/\d+\/[^/]+\/job\/?$/.test(url.pathname) ? url : null;
+}
+function retrievalUrl(value) {
+  const url = icimsPosting(value);
+  if (!url) return value;
+  url.searchParams.set('in_iframe', '1');
+  return url.href;
+}
+// iCIMS adds display options to the query; the path alone names the posting.
+function samePosting(a, b) {
+  const [left, right] = [icimsPosting(a), icimsPosting(b)];
+  if (!left || !right) return postingUrl(a).href === postingUrl(b).href;
+  return left.origin === right.origin && left.pathname.replace(/\/$/, '') === right.pathname.replace(/\/$/, '');
+}
+
 const text = value => typeof value === 'string' ? value.trim() : '';
 
 const visibleText = (html, decodeEntities) =>
@@ -107,7 +126,7 @@ export function parsePosting(body, url, now = new Date()) {
   const job = jobs[0];
   const title = text(job.title), description = text(job.description);
   if (!title || !job.hiringOrganization?.name || description.length < 200 || description.length > 100_000 ||
-      (job.url && postingUrl(job.url).href !== source) ||
+      (job.url && !samePosting(job.url, source)) ||
       (job.validThrough && (!Number.isFinite(Date.parse(job.validThrough)) || Date.parse(job.validThrough) <= +now))) throw failure();
   // Preserve ALL structured fields so location/employment/work-auth evidence
   // cannot be lost by extracting only the prose. Unknown remains unknown.
@@ -205,7 +224,7 @@ export async function fetchPostingSnapshot(url, options) {
   const started = Date.now();
   let body, snapshot;
   try {
-    body = await retrievePosting(url, options);
+    body = await retrievePosting(retrievalUrl(url), options);
     snapshot = parsePosting(body, url);
   } catch (error) { throw stagedFailure(error, 'page'); }
   if (!body.trim().startsWith('{') && !body.trim().startsWith('[')) {

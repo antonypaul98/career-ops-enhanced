@@ -10,10 +10,10 @@ const { usLocationVerdict, matchesExploreQualifications } = hasWeb
   ? await import("../web/src/lib/explore-qualifier.mjs") : {};
 
 test("USA-only accepts explicit states, DC, and US remote, not ambiguous remote", { skip: !hasWeb }, () => {
-  for (const loc of ["Austin, TX", "New York, NY", "California", "Washington, DC", "Remote - United States", "Remote, USA", "Chicago, Illinois"]) {
+  for (const loc of ["Austin, TX", "New York, NY", "California", "Washington, DC", "Remote - United States", "Remote, USA", "Chicago, Illinois", "Albuquerque, New Mexico", "US-TX-Austin"]) {
     assert.equal(usLocationVerdict(loc), "us", loc);
   }
-  for (const loc of ["London, UK", "Remote, India", "Toronto, Canada", "US / Europe", "New York, NY; London, UK"]) {
+  for (const loc of ["London, UK", "Remote, India", "Toronto, Canada", "US / Europe", "New York, NY; London, UK", "Mexico City, Mexico", "New Mexico or Mexico"]) {
     assert.equal(usLocationVerdict(loc), "non_us", loc);
   }
   for (const loc of ["Remote", "Worldwide", "", "CA", "Georgia", "Dublin", "Remote, unspecified"]) {

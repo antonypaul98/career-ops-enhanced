@@ -101,7 +101,7 @@ export function CreateJobModal({
               </select>
               <p className="mt-1 text-[11px] text-faint">
                 {engine === "full"
-                  ? "Sweeps public Greenhouse/Lever/Ashby datasets."
+                  ? "Checks employer job boards on the sources selected below."
                   : "Scans pre-configured portals.yml companies (0 AI cost)."}
               </p>
             </div>
