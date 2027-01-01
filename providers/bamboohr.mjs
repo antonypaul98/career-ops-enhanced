@@ -2,6 +2,8 @@
 /** @typedef {import('./_types.js').Provider} Provider */
 
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { htmlToText } from './_html-to-text.mjs';
+import { countryName } from './_region-name.mjs';
 
 // BambooHR provider — hits the public per-tenant careers list API.
 // Auto-detects from careers_url pattern `https://<tenant>.bamboohr.com[/...]`.
@@ -146,19 +148,36 @@ export default {
    * at `<origin>/careers/<id>/detail` (documented in modes/scan.md), so no
    * separate id needs to be threaded through the Job contract.
    *
+   * The same record also carries the job text, the employment type, the full
+   * address and whether the posting is still open. A posting it reports as
+   * anything but open is marked `closed` so the sweep drops it.
+   *
    * Never throws on a missing/malformed date — the caller (scan-ats-full.mjs)
    * wraps this in try/catch and leaves the job undated on any failure, same
    * as providers/icims.mjs's enrichDate.
    *
-   * @param {{url: string, postedAt?: number}} job
+   * @param {{url: string, location?: string, postedAt?: number, description?: string, employmentType?: string, closed?: boolean}} job
    * @param {import('./_types.js').ProviderCtx} ctx
    */
   async enrichDate(job, ctx) {
     const detailUrl = `${job.url}/detail`;
     assertBambooHRUrl(detailUrl);
     const json = /** @type {any} */ (await ctx.fetchJson(detailUrl, { redirect: 'error' }));
-    const ts = Date.parse(json?.result?.jobOpening?.datePosted || '');
+    const opening = json?.result?.jobOpening;
+    if (!opening || typeof opening !== 'object') return;
+    const status = clean(opening.jobOpeningStatus);
+    if (status && !/^open$/i.test(status)) { job.closed = true; return; }
+    const ts = Date.parse(opening.datePosted || '');
     if (!Number.isNaN(ts)) job.postedAt = ts;
+    const description = typeof opening.description === 'string' ? htmlToText(opening.description) : '';
+    if (description) job.description = description;
+    const employmentType = clean(opening.employmentStatusLabel);
+    if (employmentType) job.employmentType = employmentType;
+    // Only replace the list's location with one that names a place.
+    const location = formatLocation(opening);
+    if (location && location !== 'Remote') {
+      job.location = /\bRemote$/.test(job.location || '') && !location.endsWith('Remote') ? `${location}, Remote` : location;
+    }
   },
 };
 
@@ -189,18 +208,39 @@ async function isLiveWithNoOpenings(origin, ctx) {
   }
 }
 
+/** @param {unknown} v */
+const clean = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+
+/**
+ * A row fills either `location` (city, state) or `atsLocation` (city, state or
+ * province, country) and leaves the other null. Reading only the first lost the
+ * place of every row using the second, and a US-only scan then dropped it.
+ * The two are never mixed: when `location` names a place, `atsLocation` can add
+ * only its country.
+ * @param {any} row
+ */
+function formatLocation(row) {
+  const loc = row?.location || {};
+  const ats = row?.atsLocation || {};
+  const own = [clean(loc.city), clean(loc.state)].filter(Boolean);
+  const place = own.length ? own : [clean(ats.city), clean(ats.state) || clean(ats.province)].filter(Boolean);
+  const country = countryName(clean(loc.addressCountry) || clean(ats.country));
+  return [...place, country, row?.isRemote ? 'Remote' : ''].filter(Boolean).join(', ');
+}
+
 /**
  * Parse a BambooHR `/careers/list` response. Exported for unit tests.
  *
  * BambooHR returns:
  *   { meta: {...}, result: [{ id, jobOpeningName,
- *       location: { city?, state? }, isRemote?, employmentStatusLabel? }] }
+ *       location: { city?, state? }, atsLocation?: { city?, state?, province?,
+ *       country? }, isRemote?, employmentStatusLabel? }] }
  *
  * - url: built as `<origin>/careers/<id>` — matches the public
  *   `jobOpeningShareUrl`. Rows without a non-empty `id` are dropped (no stable
  *   URL, and url is the scanner's dedup key — a blank id would emit
  *   `/careers/` and collapse distinct postings together).
- * - location: join `city` + `state`; append "Remote" when `isRemote` is truthy.
+ * - location: see formatLocation; "Remote" is appended when `isRemote` is truthy.
  *   BambooHR's `isRemote` is `1`/`true` when set and `null` otherwise.
  *
  * @param {any} json
@@ -214,9 +254,6 @@ export function parseBambooHRResponse(json, companyName, origin) {
   return rows
     .filter(j => j && j.jobOpeningName && String(j.id ?? '').trim().length > 0)
     .map(j => {
-      const loc = j.location || {};
-      const remote = j.isRemote ? 'Remote' : '';
-      const location = [loc.city, loc.state, remote].filter(Boolean).join(', ');
       const id = String(j.id).trim();
       // A lone surrogate in id throws URIError out of encodeURIComponent and
       // aborts this .map(), losing every job on the page. Drop this one on a
@@ -227,7 +264,7 @@ export function parseBambooHRResponse(json, companyName, origin) {
         title: String(j.jobOpeningName),
         url: `${origin}/careers/${encodedId}`,
         company: companyName,
-        location,
+        location: formatLocation(j),
       };
     })
     .filter(Boolean);
