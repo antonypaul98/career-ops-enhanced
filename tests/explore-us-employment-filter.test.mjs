@@ -41,6 +41,18 @@ test("USA-only keeps a role open in a US place and a foreign one, whether or not
   for (const [verdict, places] of Object.entries(expected)) for (const loc of places) assert.equal(usLocationVerdict(loc), verdict, loc);
 });
 
+test("USA-only keeps 'anywhere in the US' and comma-only lists that plainly include a US place", { skip: !hasWeb }, () => {
+  const expected = {
+    us: ["Anywhere in the US", "Remote - Anywhere in the United States", "Anywhere (USA)", "United States - Anywhere", "Global HQ - Atlanta, GA",
+      "United States, Canada", "Remote (US), Remote (Canada)", "New York, London, UK", "San Francisco, CA, Dublin, Ireland", "Denver, Toronto, ON, Canada",
+      "London, UK, New York, NY", "Austin, Texas, United States, London, England, United Kingdom"],
+    non_us: ["Anywhere", "Anywhere in the world", "Anywhere, US hours", "Anywhere in US time zones", "Anywhere outside the US", "Anywhere in the US or Europe", "US / Anywhere",
+      "Boston, Lincolnshire, UK", "Austin, Manitoba, Canada", "Perth, WA, Sydney, NSW, Australia", "Coimbatore, TN, Kochi, KL, India", "Milan, MI, Italy",
+      "Remote, India, supporting US", "Austin, TX, GB", "New York, UK"],
+  };
+  for (const [verdict, places] of Object.entries(expected)) for (const loc of places) assert.equal(usLocationVerdict(loc), verdict, loc);
+});
+
 test("explicit C2C is distinct from W2-only, 1099, unspecified contract, and negated C2C", () => {
   assert.equal(employmentVerdict({ title:"Data Engineer - C2C", description:"Corp to corp engagement" }), "c2c");
   assert.equal(employmentVerdict({ title:"Data Engineer", description:"C2C accepted. Remote in USA." }), "c2c");

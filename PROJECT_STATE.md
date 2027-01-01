@@ -155,8 +155,12 @@ Every commit of these is on main, so they can be closed without losing work:
   The field was confirmed from a public sample of Lever postings (huggingface.co/datasets/
   logiover/lever-postings-scraper-sample-data), not from Lever's own documentation or a
   live board, which could not be read from the build environment.
-- Not covered: a comma-only list ("New York, London, UK") is still dropped, and the
-  separate opt-in `location_filter.require_us_evidence` keeps its stricter rule.
+- "Anywhere in the US", "United States, Canada", "New York, London, UK" and "San Francisco,
+  CA, Dublin, Ireland" were dropped; they are kept now. In a comma list the foreign country
+  owns the words before it, so "Boston, Lincolnshire, UK" and "Perth, WA, Australia" stay out.
+- Not covered: a comma list whose foreign city is not a known one ("Austin, Texas,
+  Manchester, UK") is still dropped, and the separate opt-in
+  `location_filter.require_us_evidence` keeps its stricter rule.
 - Tested with synthetic boards only.
 
 ## Source health
@@ -197,6 +201,15 @@ Every commit of these is on main, so they can be closed without losing work:
   app is built. Before, they were read from the checkout on every request, so after an
   update without a rebuild they named code that was not running.
 - `coreVersion` is still read live, because the core scripts run from the checkout.
+
+## Waiting branches
+
+- macOS test machines at GitHub were short on 2027-01-01 (#109 needed 10 attempts), so finished
+  work is stacked, each branch holding the one before it: #108, #110, then
+  `fix/served-build-version`, `fix/same-job-two-sources`, `feat/more-us-employers`,
+  `feat/rippling-source`, `feat/closed-saved-jobs`, `feat/closed-saved-workday`,
+  `feat/closed-saved-smartrecruiters`, `fix/lever-country`, `fix/us-only-place-lists` (all
+  end in `-20270101`). Open the next PR from the oldest when one of the two open ones merges.
 
 ## Next
 
