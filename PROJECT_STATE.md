@@ -155,6 +155,11 @@ Every commit of these is on main, so they can be closed without losing work:
   The field was confirmed from a public sample of Lever postings (huggingface.co/datasets/
   logiover/lever-postings-scraper-sample-data), not from Lever's own documentation or a
   live board, which could not be read from the build environment.
+- A Greenhouse role shown only as "Hybrid", "Remote", "Multiple Locations", "HQ" or with no
+  place now takes the address of its office ("San Jose, CA, United States"), so US-only can
+  judge it. A stated place is never changed. Whether the list answer carries `offices` could
+  not be read from Greenhouse's documentation or a live board here; without them the separate
+  office list is used as before, and a role with a blank place stays unknown.
 - "Anywhere in the US", "United States, Canada", "New York, London, UK" and "San Francisco,
   CA, Dublin, Ireland" were dropped; they are kept now. In a comma list the foreign country
   owns the words before it, so "Boston, Lincolnshire, UK" and "Perth, WA, Australia" stay out.
@@ -195,6 +200,12 @@ Every commit of these is on main, so they can be closed without losing work:
   that employer. Rule: `lib/closed-openings.mjs`.
 - Tested with synthetic boards, and the inbox in a real browser. Live boards are unverified.
 
+## Unlisted Ashby roles
+
+- Scans still offered a role Ashby marks `isListed: false`, though scoring and the
+  liveness check already treat that as closed. Such roles are no longer offered, and a
+  saved one moves to "no longer listed". A role without the mark is kept. Synthetic data only.
+
 ## Version label
 
 - The version and commit in the corner label and in bug reports are now fixed when the
@@ -206,8 +217,8 @@ Every commit of these is on main, so they can be closed without losing work:
 
 - GitHub's macOS test machines were short on 2027-01-01 (#109 needed 10 attempts), so finished
   work was stacked, each branch holding the one before it. In order: `fix/same-job-two-sources`,
-  `feat/rippling-source`, `feat/closed-saved-smartrecruiters`, `fix/us-only-place-lists` (all end
-  in `-20270101`). If one is not on main yet, open or rerun its PR before starting new work.
+  `feat/rippling-source`, `feat/closed-saved-smartrecruiters`, `fix/us-only-place-lists`,
+  `fix/greenhouse-ashby-real-jobs` (all end in `-20270101`). If one is not on main yet, open or rerun its PR before starting new work.
   Merging a later one also lands the earlier ones.
 
 ## Next
