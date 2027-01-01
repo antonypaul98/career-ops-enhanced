@@ -46,13 +46,38 @@ function placeVerdict(place) {
   return STATE_CODES_RE.test(place) ? "us" : "unknown";
 }
 
-export function usLocationVerdict(location) {
-  if (typeof location !== "string" || !location.trim()) return "unknown";
-  const s = location.trim();
+// Workday prints "2 Locations" when a role is open in several places, while the
+// link still names the main one: /job/Reston-VA/Engineer_R1. Some boards give no
+// place at all and the scanner copies that part of the link, without its comma.
+const LOCATION_COUNT_RE = /^\d+\s+locations?$/i;
+function workdayLinkPlace(url) {
+  let parsed;
+  try { parsed = new URL(url); } catch { return ""; }
+  if (parsed.protocol !== "https:" || !parsed.hostname.endsWith(".myworkdayjobs.com")) return "";
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  const at = parts.lastIndexOf("job");
+  // /job/{title}_{id} names no place; a place is always followed by the title.
+  if (at === -1 || parts.length - at < 3) return "";
+  let place = parts[at + 1];
+  try { place = decodeURIComponent(place); } catch { /* keep the raw text */ }
+  return place.replace(/[-_+\s]+/g, " ").trim();
+}
+function withStateComma(place) {
+  const [, name, code] = place.match(/^(.*\p{L}) ([A-Z]{2})$/u) || [];
+  // "Remote IN" can be India and "Waterloo ON CA" is Canada, so neither is proof.
+  return CODES.includes(code) && !/\b(?:remote|hybrid|home|virtual|site)$/i.test(name) && !/ (?:ON|BC|AB|QC|MB|SK|NS|NB)$/.test(name) ? `${name}, ${code}` : place;
+}
+
+export function usLocationVerdict(location, url = "") {
+  let s = typeof location === "string" ? location.trim() : "";
+  const linkPlace = workdayLinkPlace(url);
+  // The link only fills a gap. It never overrules a place the board states.
+  if (linkPlace && (!s || LOCATION_COUNT_RE.test(s) || s.replace(/\s+/g, " ") === linkPlace)) s = withStateComma(linkPlace);
+  if (!s) return "unknown";
   // Global or cross-border roles are not exclusively US, even if US is listed.
   // "New Mexico" is a US state, not Mexico (same exception as scan.mjs).
   if (NON_US.test(s.replace(/\bnew\s+mexico\b/gi, "")) || /\b(?:worldwide|global|anywhere|international)\b/i.test(s)) return "non_us";
-  const places = s.split(/[;|/•\n]|\s(?:or|and)\s|\s&\s/i).map(placeVerdict);
+  const places = s.split(/[;|/•·\n]|\s(?:or|and)\s|\s&\s/i).map(placeVerdict);
   // A role open in a US city is a US role even when a foreign office is listed too.
   if (places.includes("us")) return "us";
   if (places.includes("non_us")) return "non_us";
@@ -62,7 +87,7 @@ export function usLocationVerdict(location) {
 
 
 export function matchesExploreQualifications(offer, filters) {
-  if (filters.usOnly && usLocationVerdict(offer.location) !== "us") return false;
+  if (filters.usOnly && usLocationVerdict(offer.location, offer.url) !== "us") return false;
   // No absence-as-proof: jobs without an explicit no-clearance statement or
   // explicit employer sponsorship offer remain ineligible for these strict filters.
   if (filters.requireSponsorship && offer.sponsorship !== "offered") return false;

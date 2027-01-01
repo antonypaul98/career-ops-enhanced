@@ -74,6 +74,10 @@ Every commit of these is on main, so they can be closed without losing work:
   "Washington, D.C.", and kept "Bengaluru, IN", "Berlin, DE" and "Toronto, CA" as
   Indiana, Delaware and California. Both are fixed in Explore and scheduled scans.
   Ambiguous names alone (San Jose, Portland, Cambridge) still count as unknown.
+- Workday roles open in several places were dropped when the board printed only
+  "2 Locations" or no place, and any source's "Reston, VA · London" was read as one
+  place. The link's own place ("/job/Reston-VA/") now fills the gap, and each place is
+  judged alone. The link never overrules a stated place.
 - The `portals` scan engine now applies the saved US-only, employment, sponsorship and
   clearance choices, and its result says how many roles they left out.
 - Tested with synthetic boards only.
@@ -86,9 +90,9 @@ Every commit of these is on main, so they can be closed without losing work:
 2. Widen the sweep one source at a time where a lawful public company list exists.
 3. `/api/version` reports the checkout's commit, not the running build, so it can
    name a version that is not being served. Report the build's own commit.
-4. Workday shows some roles as "2 Locations", which US-only drops in every scan even
-   when the link names a US city. `locationHintFromUrl` in `scan.mjs` already reads
-   that; use it in `matchesQualificationFilter` and in Explore's second check.
+4. US-only drops a role open in both a US city and a place that names its country
+   ("New York, NY; London, UK"), yet keeps "San Francisco, CA | London". A test pins
+   the first, so pick one rule on purpose; keeping both would find more US roles.
 5. A `portals` scan whose every board failed is still recorded as a success
    (`scanCoverage` in `web/scripts/scheduled-jobs-runner.mjs` only checks the full sweep).
 6. No public company list exists for SmartRecruiters, Workable, Jobvite, Rippling,
