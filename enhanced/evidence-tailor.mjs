@@ -49,13 +49,31 @@ function supportedValue(record, value, path) {
   return record.text.split(/\s+(?:[—–|]|--)\s+|\s+·\s+/).some(part => normalize(part) === normalize(value));
 }
 
+// A résumé that prints no name is unusable, and a model told to omit anything
+// unverified does omit it. Contact details come only from the candidate's own
+// profile, so the code places them; a proposal may still supply its own binding.
+const AUTOFILL_CONTACT = new Set(['name', 'phone', 'email', 'location', 'linkedin', 'github', 'portfolio']);
+
+function withContactDetails(proposal, records) {
+  const candidate = proposal.payload.candidate ?? {};
+  if (typeof candidate !== 'object' || Array.isArray(candidate)) return proposal;
+  const filled = { ...candidate }, bindings = { ...proposal.bindings };
+  for (const record of records) {
+    if (record.kind !== 'identity' || !AUTOFILL_CONTACT.has(record.field) || filled[record.field]) continue;
+    filled[record.field] = record.text;
+    bindings[`/candidate/${record.field}`] = record.ref;
+  }
+  return { ...proposal, payload: { ...proposal.payload, candidate: filled }, bindings };
+}
+
 export function tailorBoundResume({ proposal, authority, jdText = '' }) {
   assertNotEvaluationOnly(jdText);
   assertNotEvaluationOnly(proposal);
   if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal)) throw new Error('A structured tailoring proposal is required');
   if (proposal.persona_id !== authority.persona.id) throw new Error('Proposal persona does not match the selected persona');
+  if (!proposal.payload || typeof proposal.payload !== 'object' || Array.isArray(proposal.payload)) throw new Error('proposal.payload must be a CV payload object');
+  proposal = withContactDetails(proposal, authority.records);
   const original = proposal.payload;
-  if (!original || typeof original !== 'object' || Array.isArray(original)) throw new Error('proposal.payload must be a CV payload object');
   const records = new Map(authority.records.map(record => [record.ref, record]));
   const bindings = {}, excluded = [...authority.excluded];
   const omit = (path, reason) => { excluded.push({ path, reason }); return undefined; };

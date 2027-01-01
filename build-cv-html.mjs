@@ -614,8 +614,17 @@ function buildSkills(categories, partial) {
 // its <a> and one separator. Building the present items and joining them is
 // more robust than excising separators from the template one placeholder at
 // a time.
+// config/profile.yml documents links as plain strings; payloads may also carry
+// { url, display }. Reading only the object form silently dropped the others.
+function asContactLink(value) {
+  if (typeof value !== 'string') return value;
+  const url = sanitizeUrl(value);
+  return url && !url.startsWith('mailto:') ? { url, display: value.trim() } : null;
+}
+
 function buildContactRow(candidate) {
-  const c = candidate || {};
+  const c = { ...(candidate || {}) };
+  for (const field of ['linkedin', 'github', 'portfolio']) c[field] = asContactLink(c[field]);
   const items = [];
   if (c.phone) {
     const tel = sanitizeUrl('tel:' + String(c.phone).replace(/\s+/g, ''));

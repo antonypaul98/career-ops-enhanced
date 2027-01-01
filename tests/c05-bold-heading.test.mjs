@@ -26,7 +26,14 @@ test('client label cannot be silently stripped',t=>{const f=fixture(t);f.proposa
 test('stale role source is rejected',t=>{const f=fixture(t);f.lines[2]='**Different Role**';f.save();assert.ok(f.run().excluded.some(e=>e.path));});
 test('role words cannot become dates or achievement',t=>{const f=fixture(t);f.proposal.payload.experience[0].dates='Data Engineer';f.proposal.bindings['/experience/0/dates']='master_profile:role';assert.ok(f.run().excluded.some(e=>e.path));});
 test('unreviewed parent yields no career authority',t=>{const f=fixture(t);f.profile.experiences[0].review_status='needs_review';f.save();assert.equal(f.authority().records.filter(r=>r.kind!=='identity').length,0);});
-test('nested identity is not silently imported as candidate experience',t=>{const f=fixture(t);fs.writeFileSync(path.join(f.root,'config/profile.yml'),'candidate:\n  full_name: Synthetic Nested Name\n  title: Aspirational Engineer\n');assert.equal(f.authority().records.filter(r=>r.kind==='identity').length,0);});
+test('nested contact details are contact only; the target title is never imported',t=>{
+ const f=fixture(t);
+ fs.writeFileSync(path.join(f.root,'config/profile.yml'),'candidate:\n  full_name: Synthetic Nested Name\n  title: Aspirational Engineer\n  email: ""\n  portfolio_url: https://example.com\n');
+ const authority=f.authority();
+ assert.deepEqual(authority.records.filter(r=>r.kind==='identity').map(r=>[r.ref,r.text,r.binding.key]),
+  [['config:name','Synthetic Nested Name','candidate.full_name'],['config:portfolio','https://example.com','candidate.portfolio_url']]);
+ assert.ok(!JSON.stringify(authority.records).includes('Aspirational'));
+});
 
 test('compatible reviewed heading renders through the existing C05 HTML renderer',t=>{
  const f=fixture(t);fs.mkdirSync(path.join(f.root,'output'));
