@@ -798,6 +798,7 @@ node scan-ats-full.mjs --history-seeds          # also scan boards found in loca
 node scan-ats-full.mjs --history-seeds --ats successfactors # history-derived SF boards only
 node scan-ats-full.mjs --limit 200             # max companies per ATS
 node scan-ats-full.mjs --limit 200 --rotate daily # next 200 companies per ATS on each run
+node scan-ats-full.mjs --limit 200 --rotate daily --us-employers # plus the reviewed US employers, every run
 node scan-ats-full.mjs --dry-run               # preview without writing
 node scan-ats-full.mjs --liveness              # Playwright-verify matches first
 node scan-ats-full.mjs --include-blacklisted   # audit blacklist matches instead of skipping
@@ -810,6 +811,11 @@ npm run scan:yc                                # Y Combinator portfolio only (--
 and probes those companies via the ATS providers instead of (or in addition
 to) the directory walk. Other flags: `--verbose`, `--json`, `--include-undated`,
 `--shuffle`.
+
+`--us-employers` (with `--rotate` or `--shuffle`) checks the employers in
+`data-static/us-employers.json` first on every run, on top of `--limit`, for the
+sources named in `--ats`. Explore and scheduled scans pass it when US-only is on.
+Each row keeps the public job link that ties the board to that employer.
 
 ### DNS pacing
 

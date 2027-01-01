@@ -267,6 +267,7 @@ const SYSTEM_PATHS = [
   'lib/explore-qualifier.mjs',
   'lib/offer-qualification.mjs',
   'lib/scan-rotation.mjs',
+  'lib/reviewed-employers.mjs',
   'lib/is-main-module.mjs',
   'lib/mjs-files.mjs',
   'lib/scratch-dirs.mjs',

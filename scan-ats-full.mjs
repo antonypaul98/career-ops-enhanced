@@ -34,6 +34,7 @@
  *   node scan-ats-full.mjs --history-seeds --ats successfactors # scan history-derived boards
  *   node scan-ats-full.mjs --limit 200          # max companies per ATS (default: all)
  *   node scan-ats-full.mjs --limit 200 --rotate daily # next 200 per ATS each run, remembered under this name
+ *   node scan-ats-full.mjs --limit 200 --rotate daily --us-employers # also check the reviewed US employers every run
  *   node scan-ats-full.mjs --dry-run            # preview without writing files
  *   node scan-ats-full.mjs --dry-run --include-seen # preview current matches even if already tracked
  *   node scan-ats-full.mjs --liveness           # Playwright-verify matches before writing
@@ -71,6 +72,7 @@ import { KNOWN_ATS_VENDORS } from './ats-vendor.mjs';
 import { loadHistoryAtsSeeds } from './history-ats-seeds.mjs';
 import { loadProviders } from './providers/_registry.mjs';
 import { employmentVerdict, sponsorshipVerdict, clearanceVerdict, matchesQualificationFilter } from './lib/explore-qualifier.mjs';
+import { boardId, loadReviewedEmployers, reviewedEntries } from './lib/reviewed-employers.mjs';
 import { ROTATION_SCOPE_RE, advanceRotation, boardAnswered, loadRotation, planRotation, saveRotation } from './lib/scan-rotation.mjs';
 
 export { matchesQualificationFilter }; // scan.mjs applies the same filter
@@ -318,7 +320,7 @@ export const SOURCES = {
 const KNOWN_FLAGS = [
   '--since', '--limit', '--ats', '--seeds', '--history-seeds', '--dry-run', '--liveness',
   '--verbose', '--md-out', '--json', '--include-undated', '--include-blacklisted',
-  '--include-seen', '--shuffle', '--rotate', '--resume', '--help', '-h',
+  '--include-seen', '--shuffle', '--rotate', '--us-employers', '--resume', '--help', '-h',
 ];
 
 // Flags that consume the next argv token as a value (space-separated form —
@@ -333,6 +335,7 @@ const USAGE = `Usage:
   node scan-ats-full.mjs --history-seeds --ats successfactors # history-derived boards for this ATS
   node scan-ats-full.mjs --limit 200          # max companies per ATS (default: all)
   node scan-ats-full.mjs --limit 200 --rotate daily # next 200 per ATS each run, remembered under this name
+  node scan-ats-full.mjs --limit 200 --rotate daily --us-employers # also check the reviewed US employers every run
   node scan-ats-full.mjs --dry-run            # preview without writing files
   node scan-ats-full.mjs --dry-run --include-seen # preview current matches even if already tracked
   node scan-ats-full.mjs --liveness           # Playwright-verify matches before writing
@@ -422,9 +425,15 @@ export function parseArgs(argv) {
     if (limit === Infinity) throw new Error('--rotate requires --limit');
     if (args.includes('--shuffle') || args.includes('--resume')) throw new Error('--rotate cannot be combined with --shuffle or --resume');
   }
+  const usEmployers = args.includes('--us-employers');
+  // Both keep the sweep out of --resume, whose offsets count directory rows only.
+  if (usEmployers && rotate === null && !args.includes('--shuffle')) {
+    throw new Error('--us-employers requires --rotate or --shuffle');
+  }
   return {
     sinceDays,
     limit,
+    usEmployers,
     ats,
     atsExplicit: Boolean(atsArg),
     historySeeds,
@@ -1240,6 +1249,9 @@ async function main() {
   // Run-level, because resolverOutage below is per-source and long out of
   // scope by the time the checkpoint's fate is decided at the end of main().
   let stoppedByOutage = false;
+  const reviewed = opts.usEmployers ? loadReviewedEmployers() : {};
+  const employersChecked = [];
+  const employersSilent = new Set();
 
   for (const name of opts.ats.filter((ats) => SOURCES[ats])) {
     const source = SOURCES[name];
@@ -1260,11 +1272,16 @@ async function main() {
     let entriesAll;
     let plan = null;
     let keys = [];
+    // Checked first on every run and on top of the limit. They are taken out of
+    // the directory below, so they are neither read twice nor part of its place.
+    const pinned = reviewedEntries(reviewed[name], source.toEntry);
+    const pinnedIds = new Set((reviewed[name] || []).map((row) => boardId(row.board)));
+    const directory = pinned.length ? list.filter((raw) => !pinnedIds.has(boardId(raw))) : list;
     if (opts.rotate) {
       // Unusable directory rows are removed first: counted against the limit, a
       // long run of them (see WORKDAY_JUNK_TENANT_RE) would leave empty scans.
       const unique = new Map();
-      for (const raw of list) {
+      for (const raw of directory) {
         const entry = source.toEntry(raw);
         if (entry) unique.set(String(raw), entry);
       }
@@ -1274,9 +1291,9 @@ async function main() {
         keys, position: savedRotation[name], limit: opts.limit,
         isRetired: (i) => shouldSkipDeadBoard(deadBoards, name, boardKey(usable[i])),
       });
-      entriesAll = plan.order.map((i) => usable[i]);
+      entriesAll = [...pinned, ...plan.order.map((i) => usable[i])];
     } else {
-      entriesAll = sampleCompanies(list, opts.limit, opts.shuffle).map(source.toEntry).filter(Boolean);
+      entriesAll = [...pinned, ...sampleCompanies(directory, opts.limit, opts.shuffle).map(source.toEntry).filter(Boolean)];
     }
 
     let startAt = 0;
@@ -1314,13 +1331,14 @@ async function main() {
     const retired = new Set();
     // An empty list means the directory itself failed to load; keep the place.
     currentRotation = plan && keys.length
-      ? () => ({ [name]: advanceRotation({ keys, plan, position: savedRotation[name], completed: lastResumeAt, unanswered, retired }) })
+      ? () => ({ [name]: advanceRotation({ keys, plan, position: savedRotation[name], completed: Math.max(0, lastResumeAt - pinned.length), unanswered, retired }) })
       : null;
     await parallelEach(entries, source.concurrency ?? CONCURRENCY, async (entry, idx) => {
       const deadBoard = boardKey(entry);
       if (shouldSkipDeadBoard(deadBoards, name, deadBoard)) {
         deadBoardsSkipped++;
-        retired.add(idx);
+        if (idx < pinned.length) employersSilent.add(entry.name);
+        else retired.add(idx - pinned.length);
         return;
       }
       try {
@@ -1341,13 +1359,14 @@ async function main() {
             if (opts.verbose) console.error(`  ⚠ ${name}/${entry.name}: hit the page cap — later postings not scanned`);
           }
           if (jobs.workdayNoDateSkip) { noDateSkipCompanies++; noDateSkipJobs += jobs.length; }
-          await processJobs(jobs, name, source.provider, entry.name);
+          await processJobs(jobs, name, source.provider, entry.slug ?? entry.name);
         })(), COMPANY_TIMEOUT_MS, `${name}/${entry.name}`);
       } catch (err) {
         // Mostly defunct boards in the public dataset — expected noise, so the
         // default stays quiet; --verbose surfaces per-board failures.
         errors++;
-        if (!boardAnswered(err)) unanswered.add(idx);
+        if (idx < pinned.length) employersSilent.add(entry.name);
+        else if (!boardAnswered(err)) unanswered.add(idx - pinned.length);
         recordBoardResult(deadBoards, name, deadBoard, err?.status);
         // A dead board and a dead resolver look identical one at a time; only
         // the *consecutive* run tells them apart, so any non-resolver outcome
@@ -1407,7 +1426,7 @@ async function main() {
           await withTimeout((async () => {
             const jobs = await source.provider.fetch(entry, ctx);
             recordBoardResult(deadBoards, name, boardKey(entry), 200);
-            await processJobs(jobs, name, source.provider, entry.name);
+            await processJobs(jobs, name, source.provider, entry.slug ?? entry.name);
             if (jobs.workdayTruncated) {
               errors++; // still not fully covered — move on
               // A board pushed here as 'transient' can legitimately come back
@@ -1428,6 +1447,7 @@ async function main() {
         }
       }
     }
+    employersChecked.push(...pinned.slice(0, lastResumeAt).map((entry) => entry.name));
     if (stopping) return; // the SIGTERM handler owns the result from here
     Object.assign(rotation, currentRotation?.());
     currentRotation = null;
@@ -1537,6 +1557,7 @@ async function main() {
       log(`Blacklisted:      ${blacklistResult.filteredBlacklist} skipped (blacklist)`);
     }
   }
+  if (opts.usEmployers) log(`US employers:       ${employersChecked.length} reviewed employers checked${employersSilent.size ? `; no answer from ${[...employersSilent].join(', ')}` : ''}`);
   if (droppedContent) log(`Content-filtered:   ${droppedContent}`);
   if (droppedQualification) log(`Outside filters:    ${droppedQualification} (location, employment, sponsorship or clearance)`);
   log(`New matches:        ${offers.length}`);
@@ -1606,6 +1627,7 @@ async function main() {
       stoppedByOutage,
       datasetStatus,
       ...(opts.rotate ? { rotation: Object.fromEntries(Object.entries(rotation).map(([ats, p]) => [ats, { next: p.next, total: p.total, held: p.holds > 0, retry: p.retry.length }])) } : {}),
+      ...(opts.usEmployers ? { usEmployers: { checked: employersChecked.length, noAnswer: [...employersSilent] } } : {}),
       postingsKept: offers.length,
       postingsDroppedNoDate: droppedNoDate,
       postingsFilteredBlacklist: blacklistResult.filteredBlacklist,

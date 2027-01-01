@@ -147,6 +147,15 @@ export function scannerSupportsJson(): boolean {
   }
 }
 
+/** Same probe for the reviewed US employers, which an older scanner rejects. */
+function scannerSupportsUsEmployers(): boolean {
+  try {
+    return fs.readFileSync(rootScript("scan-ats-full"), "utf8").includes("'--us-employers'");
+  } catch {
+    return false;
+  }
+}
+
 type JsonOffer = { company?: string; title?: string; url?: string; location?: string | null; postedAt?: string | null; source?: string; employmentType?: "c2c" | "full_time" | "unknown"; sponsorship?: "offered" | "not_offered" | "unknown"; clearance?: "not_required" | "required" | "unknown" };
 type ScanJson = {
   companiesAvailable?: number;
@@ -216,6 +225,7 @@ function runScanner(
       "--limit",
       String(Math.max(1, filters.limitPerAts || 150)),
     ];
+    if (filters.usOnly && scannerSupportsUsEmployers()) args.push("--us-employers");
     if (useJson) args.push("--json");
 
     const child = spawn(process.execPath, args, {

@@ -125,7 +125,7 @@ export function buildScanCommand(job) {
     script: "scan-ats-full.mjs",
     // Each saved scan keeps its own place in every company directory, because
     // each has its own title filters.
-    args: ["--since", String(sinceDays), "--ats", ats, "--limit", String(limit), ...(job.id ? ["--rotate", job.id] : []), "--json"],
+    args: ["--since", String(sinceDays), "--ats", ats, "--limit", String(limit), ...(job.id ? ["--rotate", job.id, ...(filters.usOnly !== false ? ["--us-employers"] : [])] : []), "--json"],
   };
 }
 
@@ -147,6 +147,15 @@ function rotationNote(rotation) {
     .filter(([, place]) => Number.isInteger(place?.next) && place.total > 0)
     .map(([ats, place]) => `${ats} ${place.next + 1} of ${place.total}`);
   return places.length ? ` Next scan starts at company: ${places.join(", ")}.` : "";
+}
+
+/** Which reviewed US employers stopped answering, so a dead board is noticed. */
+function employersNote(employers) {
+  const checked = Number(employers?.checked) || 0;
+  if (!checked) return "";
+  const silent = Array.isArray(employers.noAnswer) ? employers.noAnswer : [];
+  const names = silent.slice(0, 5).join(", ") + (silent.length > 5 ? ` and ${silent.length - 5} more` : "");
+  return ` Checked ${checked} well-known US employers${silent.length ? `; no answer from ${names}` : ""}.`;
 }
 
 /**
@@ -171,7 +180,7 @@ export function scanCoverage(engine, stdout) {
     return { failure: `Scan stopped early: ${unreachable} job boards could not be reached.`, note: "" };
   }
   const reached = unreachable > 0 ? ` ${unreachable} of ${scanned} job boards could not be reached.` : "";
-  return { failure: null, note: reached + rotationNote(result?.rotation) };
+  return { failure: null, note: reached + employersNote(result?.usEmployers) + rotationNote(result?.rotation) };
 }
 
 function writeJobPortals(root, job) {
