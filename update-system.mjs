@@ -265,6 +265,7 @@ const SYSTEM_PATHS = [
   'lib/tracker-addition.mjs',
   'lib/scan-summary-marker.mjs',
   'lib/explore-qualifier.mjs',
+  'lib/offer-qualification.mjs',
   'lib/is-main-module.mjs',
   'lib/mjs-files.mjs',
   'lib/scratch-dirs.mjs',
