@@ -204,12 +204,11 @@ Every commit of these is on main, so they can be closed without losing work:
 
 ## Waiting branches
 
-- macOS test machines at GitHub were short on 2027-01-01 (#109 needed 10 attempts), so finished
-  work is stacked, each branch holding the one before it: #108, #110, then
-  `fix/served-build-version`, `fix/same-job-two-sources`, `feat/more-us-employers`,
-  `feat/rippling-source`, `feat/closed-saved-jobs`, `feat/closed-saved-workday`,
-  `feat/closed-saved-smartrecruiters`, `fix/lever-country`, `fix/us-only-place-lists` (all
-  end in `-20270101`). Open the next PR from the oldest when one of the two open ones merges.
+- GitHub's macOS test machines were short on 2027-01-01 (#109 needed 10 attempts), so finished
+  work was stacked, each branch holding the one before it. In order: `fix/same-job-two-sources`,
+  `feat/rippling-source`, `feat/closed-saved-smartrecruiters`, `fix/us-only-place-lists` (all end
+  in `-20270101`). If one is not on main yet, open or rerun its PR before starting new work.
+  Merging a later one also lands the earlier ones.
 
 ## Next
 
