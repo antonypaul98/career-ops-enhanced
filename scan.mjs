@@ -75,6 +75,7 @@ import { withPortalHealthLock } from './portal-health-lock.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { printScanSummaryHeader } from './lib/scan-summary-marker.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
+import { matchesQualificationFilter } from './lib/explore-qualifier.mjs';
 import { promoteKnownFragmentIdentity } from './url-key.mjs';
 import { getCareerOpsRoot } from './path-resolver.mjs';
 
@@ -3782,6 +3783,7 @@ async function main() {
   let totalFilteredBlacklist = 0;
   let annotatedBlacklisted = 0;
   let totalFilteredVisa = 0;
+  let totalFilteredQualification = 0;
   let totalDupes = 0;
   const newOffers = [];
   const errors = [...resolveErrors];
@@ -3969,6 +3971,10 @@ async function main() {
         }
         if (!visaFilter(job.description)) {
           totalFilteredVisa++;
+          continue;
+        }
+        if (!matchesQualificationFilter(job, config.qualification_filter)) {
+          totalFilteredQualification++;
           continue;
         }
         const dedupUrl = normalizeUrlForDedup(job.url);
@@ -4166,6 +4172,9 @@ async function main() {
   }
   if (visaEnabled) {
     console.log(`Filtered by visa:      ${totalFilteredVisa} removed`);
+  }
+  if (config.qualification_filter) {
+    console.log(`Filtered by US/eligibility: ${totalFilteredQualification} removed`);
   }
   if (Object.keys(windows).length > 0 || totalFilteredCooldown > 0) {
     console.log(`Filtered by cooldown:  ${totalFilteredCooldown} removed`);
@@ -4401,7 +4410,7 @@ async function main() {
     const filtered = totalFilteredTitle + totalFilteredDeclaredField + totalFilteredTier + totalFilteredLocation
       + totalFilteredPostingAge + totalFilteredPostedDate + totalFilteredSalary
       + totalFilteredContent + totalFilteredCountryEligibility + totalFilteredBlacklist
-      + totalFilteredVisa + totalFilteredCooldown;
+      + totalFilteredVisa + totalFilteredQualification + totalFilteredCooldown;
     emitJsonReceipt({
       version: 'careerops.scan.receipt@1',
       date,
