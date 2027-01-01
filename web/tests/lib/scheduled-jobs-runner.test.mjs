@@ -211,7 +211,7 @@ test("a US-only full sweep also checks the reviewed US employers and reports the
 
 test("scan command treats null and empty numeric filters as absent", () => {
   assert.deepEqual(buildScanCommand({ engine: "full", filters: { sinceDays: null, limitPerAts: "" } }).args, [
-    "--since", "7", "--ats", "greenhouse,lever,ashby,workday,icims", "--limit", "150", "--json",
+    "--since", "7", "--ats", "greenhouse,lever,ashby,workday,icims,smartrecruiters", "--limit", "150", "--json",
   ]);
 });
 

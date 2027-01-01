@@ -1,5 +1,5 @@
 {
-  "about": "US employers whose own hiring board is checked on every US-only search. A row is added only when a public job link (evidence) ties the board to the employer and the board is in the public company directory scan-ats-full.mjs uses. Evidence links come from a web search index and may have closed since; they show whose board it is, not that a job is open.",
+  "about": "US employers whose own hiring board is checked on every US-only search. A row is added only when a public job link (evidence) ties the board to the employer and the board is in the public company directory scan-ats-full.mjs uses. SmartRecruiters has no such directory, so its rows are the whole source. Evidence links come from a web search index and may have closed since; they show whose board it is, not that a job is open.",
   "reviewed": "2027-01-01",
   "employers": [
     {"name":"Affirm","ats":"greenhouse","board":"affirm","evidence":"https://job-boards.greenhouse.io/affirm/jobs/7822393003"},
@@ -74,6 +74,26 @@
     {"name":"Visa","ats":"workday","board":"visa|wd5|visa","evidence":"https://visa.wd5.myworkdayjobs.com/en-US/Visa/job/US---Denver-CO/Staff-Site-Reliability-Engineer--CMDB_REF087210W"},
     {"name":"Walmart","ats":"workday","board":"walmart|wd504|walmartexternal","evidence":"https://walmart.wd504.myworkdayjobs.com/en-US/WalmartExternal/job/XMLNAME--USA--Distinguished--Software-Engineer_R-2725626-1"},
     {"name":"Wells Fargo","ats":"workday","board":"wf|wd1|wellsfargojobs","evidence":"https://wf.wd1.myworkdayjobs.com/WellsFargoJobs/job/Lead-Java-Full-Stack-Engineer---Capital-Markets_R-592467"},
-    {"name":"Workday","ats":"workday","board":"workday|wd5|workday","evidence":"https://workday.wd5.myworkdayjobs.com/en-US/Workday/job/Software-Engineer_JR-0106716"}
+    {"name":"Workday","ats":"workday","board":"workday|wd5|workday","evidence":"https://workday.wd5.myworkdayjobs.com/en-US/Workday/job/Software-Engineer_JR-0106716"},
+    {"name":"AECOM","ats":"smartrecruiters","board":"AECOM2","evidence":"https://jobs.smartrecruiters.com/AECOM2/744000124135279-cloud-cybersecurity-engineer-hybrid-houston-or-dallas-tx-"},
+    {"name":"AbbVie","ats":"smartrecruiters","board":"AbbVie","evidence":"https://jobs.smartrecruiters.com/AbbVie/3743990017406966-staff-ai-operations-engineer"},
+    {"name":"City and County of San Francisco","ats":"smartrecruiters","board":"CityAndCountyOfSanFrancisco1","evidence":"https://jobs.smartrecruiters.com/CityAndCountyOfSanFrancisco1/3743990002931876-journey-information-systems-engineer-networks-specialty-city-and-county-of-san-francisco-multiple-departments-citywide-1042"},
+    {"name":"City of New York","ats":"smartrecruiters","board":"CityOfNewYork","evidence":"https://jobs.smartrecruiters.com/CityOfNewYork/3743990014467406-senior-devops-engineer"},
+    {"name":"Equinox","ats":"smartrecruiters","board":"Equinox","evidence":"https://jobs.smartrecruiters.com/Equinox/744000120981031-sr-data-engineer-on-site-"},
+    {"name":"Experian","ats":"smartrecruiters","board":"Experian","evidence":"https://jobs.smartrecruiters.com/Experian/744000166045349-engineering-manager-data-platforms-"},
+    {"name":"Freshworks","ats":"smartrecruiters","board":"Freshworks","evidence":"https://jobs.smartrecruiters.com/Freshworks/744000169162374-lead-software-engineer-site-reliability"},
+    {"name":"Harvard University","ats":"smartrecruiters","board":"HarvardUniversity","evidence":"https://jobs.smartrecruiters.com/HarvardUniversity/3743990017041406-senior-devops-engineer"},
+    {"name":"Intuitive","ats":"smartrecruiters","board":"Intuitive","evidence":"https://jobs.smartrecruiters.com/Intuitive/744000096897235-staff-interaction-software-engineer"},
+    {"name":"Lawrence Livermore National Laboratory","ats":"smartrecruiters","board":"LLNL","evidence":"https://jobs.smartrecruiters.com/LLNL/3743990017377646-hpc-software-developer"},
+    {"name":"M1 Finance","ats":"smartrecruiters","board":"M1Finance","evidence":"https://jobs.smartrecruiters.com/M1Finance/3743990014207577-senior-devops-infrastructure-engineer"},
+    {"name":"NBCUniversal","ats":"smartrecruiters","board":"NBCUniversal3","evidence":"https://jobs.smartrecruiters.com/NBCUniversal3/744000146552595-staff-software-engineer-genai-innovation-forward-deployed-"},
+    {"name":"Northwestern Medicine","ats":"smartrecruiters","board":"NorthwesternMedicine","evidence":"https://jobs.smartrecruiters.com/NorthwesternMedicine/744000166321329-machine-learning-engineer-"},
+    {"name":"Palo Alto Networks","ats":"smartrecruiters","board":"PaloAltoNetworks2","evidence":"https://jobs.smartrecruiters.com/PaloAltoNetworks2/744000099866762-staff-engineer-software"},
+    {"name":"Resultant","ats":"smartrecruiters","board":"Resultant","evidence":"https://jobs.smartrecruiters.com/Resultant/744000164854304-m-a-consulting-intern-hybrid-in-chicago-"},
+    {"name":"Sandisk","ats":"smartrecruiters","board":"Sandisk","evidence":"https://jobs.smartrecruiters.com/Sandisk/744000116813749-sr-cloud-security-engineer-architect"},
+    {"name":"ServiceNow","ats":"smartrecruiters","board":"ServiceNow","evidence":"https://jobs.smartrecruiters.com/ServiceNow/744000146828569--staff-data-platform-software-engineer"},
+    {"name":"Versant","ats":"smartrecruiters","board":"Versant3","evidence":"https://jobs.smartrecruiters.com/Versant3/744000137544559-senior-data-engineer"},
+    {"name":"Visa","ats":"smartrecruiters","board":"Visa","evidence":"https://jobs.smartrecruiters.com/Visa/744000122509268-sr-sw-engineer"},
+    {"name":"Western Digital","ats":"smartrecruiters","board":"WesternDigital","evidence":"https://jobs.smartrecruiters.com/WesternDigital/744000160973301-software-engineer"}
   ]
 }
