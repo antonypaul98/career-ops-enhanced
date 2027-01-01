@@ -149,6 +149,12 @@ Every commit of these is on main, so they can be closed without losing work:
   named ("New York, NY; London, UK"). Before, naming the country dropped it. One office
   printed as two parts ("Boston · United Kingdom", "Kochi, IN · India"), "US hours" beside
   a foreign place, and any list naming a region such as Europe or "worldwide" stay out.
+- Lever keeps the country in a separate field that was ignored, so a US role shown as
+  "Plano", "Headquarters" or "Remote" counted as unknown and US-only dropped it. The
+  country now fills that gap ("Plano, United States") and never overrules a stated place.
+  The field was confirmed from a public sample of Lever postings (huggingface.co/datasets/
+  logiover/lever-postings-scraper-sample-data), not from Lever's own documentation or a
+  live board, which could not be read from the build environment.
 - Not covered: a comma-only list ("New York, London, UK") is still dropped, and the
   separate opt-in `location_filter.require_us_evidence` keeps its stricter rule.
 - Tested with synthetic boards only.
@@ -213,6 +219,12 @@ Every commit of these is on main, so they can be closed without losing work:
 6. Open one closed SmartRecruiters job's public record
    (`api.smartrecruiters.com/v1/companies/<company>/postings/<id>`). If it answers "not
    found", treat that as closed too, under the same guard as Workday in `openingListed`.
+
+## Optional, needs a free key
+
+- USAJOBS (federal jobs) has an official search API (developer.usajobs.gov), but it needs a
+  free key requested with an email address. Nothing is built for it. Most federal roles
+  require US citizenship, so it helps only if that fits the user.
 
 ## Rules that still hold
 
