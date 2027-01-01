@@ -35,7 +35,7 @@ export function SourceHealth({ health }: { health: Health }) {
                   <tr key={row.id}>
                     <th scope="row" className="px-4 py-2 font-medium">{label(row.id)}</th>
                     <td className="px-4 py-2 text-muted">
-                      {day(row.lastReadAt)}
+                      <span className="whitespace-nowrap">{day(row.lastReadAt)}</span>
                       {row.failedRuns > 0 && <span className="text-red-700 dark:text-red-400"> · nothing answered in the {times(row.failedRuns)}</span>}
                     </td>
                     {[row.read, row.failed, row.jobs, row.matched].map((n, i) => (
