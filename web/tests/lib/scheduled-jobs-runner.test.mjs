@@ -197,6 +197,18 @@ test("scheduled scan never starts without title keywords", () => {
   }
 });
 
+test("a US-only full sweep also checks the reviewed US employers and reports them", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const has = (engine, filters) => buildScanCommand({ id, engine, filters }).args.includes("--us-employers");
+  assert.equal(has("full", {}), true);
+  assert.equal(has("full", { usOnly: false }), false);
+  assert.equal(has("portals", {}), false);
+  const note = (usEmployers) => scanCoverage("full", JSON.stringify({ companiesScanned: 50, usEmployers })).note;
+  assert.equal(note({ checked: 73, noAnswer: [] }), " Checked 73 well-known US employers.");
+  assert.equal(note({ checked: 73, noAnswer: ["A", "B", "C", "D", "E", "F"] }), " Checked 73 well-known US employers; no answer from A, B, C, D, E and 1 more.");
+  assert.equal(note(undefined), "");
+});
+
 test("scan command treats null and empty numeric filters as absent", () => {
   assert.deepEqual(buildScanCommand({ engine: "full", filters: { sinceDays: null, limitPerAts: "" } }).args, [
     "--since", "7", "--ats", "greenhouse,lever,ashby,workday,icims", "--limit", "150", "--json",

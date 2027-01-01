@@ -38,6 +38,21 @@ Every commit of these is on main, so they can be closed without losing work:
 - Explore does not rotate: it already samples companies at random.
 - Tested with synthetic directories only. Live boards and the Mac are unverified.
 
+## Well-known US employers
+
+- Every US-only search and scheduled full scan now first checks 73 reviewed US
+  employers (33 Greenhouse, 9 Ashby, 2 Lever, 29 Workday), on top of the rotating
+  slice, for the sources that are ticked. Before, each came round only once per lap
+  of the directory. List and evidence: `data-static/us-employers.json`.
+- Results show the employer's real name ("Bank of America", not "ghr"). A scheduled
+  scan's message says how many were checked and names any that did not answer.
+- A row needs a public job link found by web search that ties the board to the
+  employer, and the board must be in the public directory. No board was opened from
+  the build environment, so none is confirmed as answering today.
+- Left out for lack of evidence, not because they are bad: MongoDB, Elastic,
+  Snowflake, Notion, Cursor, Pinterest, Airbnb, Instacart, Roblox, SoFi, Rubrik,
+  HPE, Target, Home Depot, T-Mobile, Equinix, Broadcom, Fiserv, Fidelity, Vanguard.
+
 ## iCIMS
 
 - Explore and scheduled scans now offer iCIMS (about 10,100 employer boards in the
@@ -97,8 +112,11 @@ Every commit of these is on main, so they can be closed without losing work:
    (`scanCoverage` in `web/scripts/scheduled-jobs-runner.mjs` only checks the full sweep).
 6. No public company list exists for SmartRecruiters, Workable, Jobvite, Rippling,
    Oracle or SuccessFactors in the directory used now (404 on 2027-01-01).
-   Add reviewed employers for these to `templates/portals.example.yml` instead.
-7. Confirm the list above on the Mac.
+   Reviewed employers on these need their own entry type in
+   `data-static/us-employers.json`, or go in `templates/portals.example.yml`.
+7. After a first scheduled scan on the Mac, read which well-known employers did not
+   answer and fix or drop those rows. Then add the ones listed as left out.
+8. Confirm the list above on the Mac.
 
 ## Rules that still hold
 

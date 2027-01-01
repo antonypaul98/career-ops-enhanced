@@ -275,7 +275,7 @@ export function FilterBuilder({
             <KeywordField values={filters.blockHard} tone="exc" placeholder="USA, Brazil…" onChange={(v) => set({ blockHard: v })} />
           </div>
           <div>
-            <Label hint={`${filters.limitPerAts} companies / source`}>Scan depth</Label>
+            <Label hint={`${filters.limitPerAts} companies / source${filters.usOnly ? " + well-known US employers" : ""}`}>Scan depth</Label>
             <input
               type="range"
               min={50}
