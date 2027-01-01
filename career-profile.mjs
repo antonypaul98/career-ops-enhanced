@@ -96,7 +96,8 @@ function parseCv(text, source) {
     if (!value) return;
     if (section === 'summary') addFact(section, value, lineNo);
     else if (section === 'skills') {
-      for (const skill of value.split(/[,;|]/).map((s) => s.trim()).filter(Boolean)) addFact(section, skill, lineNo);
+      // "Languages: Python, SQL" names a group; the label is not a skill.
+      for (const skill of value.replace(/^[^:,;|]{1,40}:\s+(?=\S)/, '').split(/[,;|]/).map((s) => s.trim()).filter(Boolean)) addFact(section, skill, lineNo);
     } else if (section === 'certifications') addFact(section, value, lineNo);
     else if (['experiences', 'projects', 'education'].includes(section)) {
       if (/^\s*(?:[-*+]\s+|\d+[.)]\s+)/.test(raw) && entity) addFact(section, value, lineNo);
@@ -225,64 +226,8 @@ async function reviewFact(fact, label, lines) {
   }
 }
 
-async function doImport(args) {
-  const review = args.includes('--review');
-  const sourceArg = args.find((arg) => !arg.startsWith('--')) || 'cv.md';
-  const sourcePath = resolve(root, sourceArg);
-  if (!existsSync(sourcePath)) throw new Error(`CV file not found: ${sourcePath}`);
-  const relativeSource = relative(root, sourcePath);
-  const outsideRoot = relativeSource === '..' || relativeSource.startsWith(`..${sep}`) || isAbsolute(relativeSource);
-  const source = outsideRoot ? sourcePath : relativeSource.split(sep).join('/');
-  const extracted = parseCv(readFileSync(sourcePath, 'utf8'), source);
-  const candidates = [];
-  for (const key of ['summary', 'experiences', 'projects', 'education', 'certifications', 'skills']) {
-    for (const item of extracted[key]) {
-      if ('facts' in item) {
-        candidates.push({ key, item, label: `${key} heading` });
-        item.facts.forEach((fact) => candidates.push({ key, item, fact, label: `${key}: ${item.label}` }));
-      } else candidates.push({ key, fact: item, label: key });
-    }
-  }
-  process.stdout.write(`Found ${candidates.length} review candidates in ${source}.\n`);
-  if (!review) {
-    for (const { fact, item, label } of candidates) process.stdout.write(`- ${label}: ${fact?.text ?? item.label}\n`);
-    process.stdout.write('Preview only; rerun with --review to approve items and save.\n');
-    return;
-  }
-
-  const approved = { ...extracted, candidate: { ...extracted.candidate }, summary: [], experiences: [], projects: [], education: [], certifications: [], skills: [] };
-  const skippedEntities = new Set();
-  const editedIds = new Set();
-  let quit = false;
-  const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  const lines = input[Symbol.asyncIterator]();
-  try {
-    for (const entry of candidates) {
-      if (quit) break;
-      if (entry.fact && entry.item && skippedEntities.has(entry.item.id)) continue;
-      const target = entry.fact ?? { id: entry.item.id, text: entry.item.label, evidence: entry.item.evidence, review_status: 'needs_review' };
-      const decision = await reviewFact(target, entry.label, lines);
-      if (decision.quit) { quit = true; break; }
-      if (!decision.fact) {
-        if (!entry.fact) skippedEntities.add(entry.item.id);
-        continue;
-      }
-      const result = decision.fact;
-      if (decision.edited) editedIds.add(result.id);
-      if (entry.fact) {
-        if (entry.item && 'facts' in entry.item) {
-          const kept = approved[entry.key].find((x) => x.id === entry.item.id);
-          if (kept) kept.facts.push(result);
-          else approved[entry.key].push({ ...entry.item, review_status: 'verified', facts: [result] });
-        } else approved[entry.key].push(result);
-      } else approved[entry.key].push({ ...entry.item, label: result.text, review_status: 'verified', facts: [] });
-    }
-  } finally {
-    input.close();
-  }
-
-  const count = Object.values(approved).filter(Array.isArray).reduce((n, items) => n + items.length, 0);
-  if (!count) { process.stdout.write('No approved items; profile was not changed.\n'); return; }
+/** Merge explicitly approved items into the private profile under its lock. */
+async function saveApproved(profilePath, approved, editedIds = new Set()) {
   await withPipelineLock(profilePath, () => {
     const existing = readProfile(profilePath);
     const merged = { ...existing, schema_version: 1, candidate: { ...existing.candidate, ...approved.candidate } };
@@ -341,8 +286,128 @@ async function doImport(args) {
       try { rmSync(tmpPath, { force: true }); } catch { /* keep the save error, not the cleanup one */ }
       throw error;
     }
-    process.stdout.write(`Saved ${profilePath}. Approved items are marked verified; existing entries were preserved.\n`);
   });
+}
+
+const SECTIONS = ['summary', 'experiences', 'projects', 'education', 'certifications', 'skills'];
+const profileFile = (dataRoot) => resolve(dataRoot, 'data/career-profile.yml');
+const sourceDigest = (text) => createHash('sha256').update(text).digest('hex');
+
+// An approval is tied to the exact wording AND line it was given for, the same
+// anchor enhanced/resume-authority.mjs checks before a fact may be printed.
+function isCurrent(known, item) {
+  return known?.review_status === 'verified' && known.evidence?.source === item.evidence.source
+    && known.evidence.line === item.evidence.line && known.evidence.quote === item.evidence.quote;
+}
+
+/**
+ * Every fact in cv.md with its approval state, for a reviewer to decide on.
+ * Reads only; nothing here approves anything.
+ */
+export function listReviewItems(dataRoot) {
+  const text = readFileSync(resolve(dataRoot, 'cv.md'), 'utf8');
+  const extracted = parseCv(text, 'cv.md');
+  const profile = readProfile(profileFile(dataRoot));
+  const known = new Map();
+  for (const key of SECTIONS) for (const item of profile[key]) {
+    known.set(item.id, { ...item, review_status: item.review_status ?? 'verified' });
+    for (const fact of item.facts ?? []) known.set(fact.id, fact);
+  }
+  const items = [];
+  const add = (section, entry, parent) => items.push({ id: entry.id, section, text: entry.text ?? entry.label,
+    ...(parent ? { parentId: parent.id, parent: parent.label } : {}),
+    heading: 'facts' in entry, line: entry.evidence.line, approved: isCurrent(known.get(entry.id), entry) });
+  for (const section of SECTIONS) for (const item of extracted[section]) {
+    add(section, item);
+    for (const fact of item.facts ?? []) add(section, fact, item);
+  }
+  return { sha256: sourceDigest(text), items };
+}
+
+/**
+ * Record a person's approval of specific facts, exactly as written in cv.md.
+ * `sha256` is the text they were shown; if cv.md changed since, nothing is saved.
+ * @returns {Promise<number>} facts approved by this call
+ */
+export async function approveReviewItems(dataRoot, { ids, sha256 }) {
+  const text = readFileSync(resolve(dataRoot, 'cv.md'), 'utf8');
+  if (sourceDigest(text) !== sha256) throw Object.assign(new Error('cv.md changed after it was reviewed.'), { code: 'STALE_REVIEW' });
+  const wanted = new Set(ids);
+  const extracted = parseCv(text, 'cv.md');
+  const approved = Object.fromEntries(SECTIONS.map((key) => [key, []]));
+  approved.candidate = {};
+  let count = 0;
+  const take = (fact) => { count += 1; return { ...fact, review_status: 'verified' }; };
+  for (const key of SECTIONS) for (const item of extracted[key]) {
+    if (!('facts' in item)) { if (wanted.has(item.id)) approved[key].push(take(item)); continue; }
+    // A bullet never outlives the job it belongs to: no heading, no facts.
+    if (!wanted.has(item.id)) continue;
+    approved[key].push(take({ ...item, facts: item.facts.filter((fact) => wanted.has(fact.id)).map(take) }));
+  }
+  if (count) await saveApproved(profileFile(dataRoot), approved);
+  return count;
+}
+
+async function doImport(args) {
+  const review = args.includes('--review');
+  const sourceArg = args.find((arg) => !arg.startsWith('--')) || 'cv.md';
+  const sourcePath = resolve(root, sourceArg);
+  if (!existsSync(sourcePath)) throw new Error(`CV file not found: ${sourcePath}`);
+  const relativeSource = relative(root, sourcePath);
+  const outsideRoot = relativeSource === '..' || relativeSource.startsWith(`..${sep}`) || isAbsolute(relativeSource);
+  const source = outsideRoot ? sourcePath : relativeSource.split(sep).join('/');
+  const extracted = parseCv(readFileSync(sourcePath, 'utf8'), source);
+  const candidates = [];
+  for (const key of ['summary', 'experiences', 'projects', 'education', 'certifications', 'skills']) {
+    for (const item of extracted[key]) {
+      if ('facts' in item) {
+        candidates.push({ key, item, label: `${key} heading` });
+        item.facts.forEach((fact) => candidates.push({ key, item, fact, label: `${key}: ${item.label}` }));
+      } else candidates.push({ key, fact: item, label: key });
+    }
+  }
+  process.stdout.write(`Found ${candidates.length} review candidates in ${source}.\n`);
+  if (!review) {
+    for (const { fact, item, label } of candidates) process.stdout.write(`- ${label}: ${fact?.text ?? item.label}\n`);
+    process.stdout.write('Preview only; rerun with --review to approve items and save.\n');
+    return;
+  }
+
+  const approved = { ...extracted, candidate: { ...extracted.candidate }, summary: [], experiences: [], projects: [], education: [], certifications: [], skills: [] };
+  const skippedEntities = new Set();
+  const editedIds = new Set();
+  let quit = false;
+  const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const lines = input[Symbol.asyncIterator]();
+  try {
+    for (const entry of candidates) {
+      if (quit) break;
+      if (entry.fact && entry.item && skippedEntities.has(entry.item.id)) continue;
+      const target = entry.fact ?? { id: entry.item.id, text: entry.item.label, evidence: entry.item.evidence, review_status: 'needs_review' };
+      const decision = await reviewFact(target, entry.label, lines);
+      if (decision.quit) { quit = true; break; }
+      if (!decision.fact) {
+        if (!entry.fact) skippedEntities.add(entry.item.id);
+        continue;
+      }
+      const result = decision.fact;
+      if (decision.edited) editedIds.add(result.id);
+      if (entry.fact) {
+        if (entry.item && 'facts' in entry.item) {
+          const kept = approved[entry.key].find((x) => x.id === entry.item.id);
+          if (kept) kept.facts.push(result);
+          else approved[entry.key].push({ ...entry.item, review_status: 'verified', facts: [result] });
+        } else approved[entry.key].push(result);
+      } else approved[entry.key].push({ ...entry.item, label: result.text, review_status: 'verified', facts: [] });
+    }
+  } finally {
+    input.close();
+  }
+
+  const count = Object.values(approved).filter(Array.isArray).reduce((n, items) => n + items.length, 0);
+  if (!count) { process.stdout.write('No approved items; profile was not changed.\n'); return; }
+  await saveApproved(profilePath, approved, editedIds);
+  process.stdout.write(`Saved ${profilePath}. Approved items are marked verified; existing entries were preserved.\n`);
 }
 
 function doValidate(args) {

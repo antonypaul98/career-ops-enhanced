@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { ResumeReview } from "@/components/cv/resume-review";
 
 export function CvEditor() {
   const [content, setContent] = useState("");
@@ -13,6 +14,8 @@ export function CvEditor() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     fetch("/api/cv")
@@ -26,6 +29,7 @@ export function CvEditor() {
 
   async function save() {
     setSaving(true);
+    setSaveError("");
     try {
       const res = await fetch("/api/cv", {
         method: "POST",
@@ -36,8 +40,14 @@ export function CvEditor() {
         setDirty(false);
         setExists(true);
         setSaved(true);
+        setVersion((value) => value + 1);
         setTimeout(() => setSaved(false), 2000);
+      } else {
+        const body = await res.json().catch(() => ({}));
+        setSaveError(body.error || "Your CV could not be saved.");
       }
+    } catch {
+      setSaveError("Your CV could not be saved. Is the dashboard still running?");
     } finally {
       setSaving(false);
     }
@@ -68,6 +78,9 @@ export function CvEditor() {
           {saved ? "Saved" : "Save"}
         </button>
       </div>
+
+      {saveError && <p role="alert" className="mt-4 text-sm text-rose-600 dark:text-rose-400">{saveError}</p>}
+      {loaded && exists && <ResumeReview version={version} dirty={dirty} />}
 
       {!loaded ? (
         <div className="mt-6 text-sm text-muted">Loading…</div>
