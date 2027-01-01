@@ -1,24 +1,24 @@
 # Enhanced Career Ops — current state
 
-Repository: `antonypaul98/career-ops-enhanced`. Updated 2026-12-31. Live GitHub
+Repository: `antonypaul98/career-ops-enhanced`. Updated 2027-01-01. Live GitHub
 overrides this file.
 
 ## Baseline
 
-- Main `98415893` (PR #92), core 1.35.0, web 0.13.0.
+- PRs #93 to #99 are merged. Core 1.35.0, web 0.13.0.
 - C02–C15 are accepted, 14 of 14, per `CHECKPOINT_STATE.json` on
   `records/live-checkpoints`. Main's copy of that file is an older snapshot.
-- Work is now post-checkpoint: daily-use reliability first, then discovery.
+- Combined local result for #93 to #99: 11,893 passed, 0 failed. CI passed on
+  Linux, Windows and macOS for each.
 
-## Open for review
+## Merged, still to confirm on the physical Mac
 
-| PR | What it does | Still unverified |
-|----|--------------|------------------|
-| #93 | Verifies blank Workday pages so those jobs can be scored; replaces #83, #86 | A live Workday posting |
-| #94 | Uses the ATS's own employment type; replaces #57 | Live payloads |
-| #95 | Runs due saved scans on macOS and Linux; reports outages as failures | A scheduled run on a physical Mac |
-
-The three merge cleanly together. Combined local result: 11,888 passed, 0 failed.
+- #93: score a live Workday posting. #83 and #86 are superseded.
+- #94: live employment types. #57 is superseded.
+- #95: an automatic scheduled scan.
+- #97: contact details print on a tailored résumé made in the dashboard.
+- #98: a scheduled scan keeps only US roles.
+- #99: approve résumé facts on the CV page.
 
 ## Open PRs already contained in main
 
@@ -29,10 +29,10 @@ Every commit of these is on main, so they can be closed without losing work:
 
 ## Next
 
-1. Verify #93 to #95 on the Mac after merge, using its normal network.
-2. Keep non-US remote roles out of scheduled scans: a location rule of `remote`
-   also admits postings such as "Remote - Poland".
-3. Check that discovery and scoring handle a sparse master résumé honestly.
+1. Confirm the list above on the Mac.
+2. `/api/version` reports the checkout's commit, not the running build, so it can
+   name a version that is not being served. Report the build's own commit.
+3. Apply the #98 filters to the `portals` scan engine.
 
 ## Rules that still hold
 
