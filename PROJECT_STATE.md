@@ -176,9 +176,12 @@ Every commit of these is on main, so they can be closed without losing work:
 - Saved Workday jobs are asked for one by one, by their own public record, up to 100 more
   a run. One is marked only when the record is gone or withdrawn and the employer's careers
   site still lists other jobs: a renamed site answers "not found" for everything.
+- Saved SmartRecruiters jobs are asked for the same way, within the same 100. One is marked
+  only when its public record says `active: false`. "Not found" is left as unknown, so a
+  job whose record is deleted stays in the list: what a closed job really answers could
+  not be read from the build environment.
 - Never marked: a job on an empty or unreachable board, on a board with a link of unknown
-  shape, or on a source that pages its results (iCIMS, SmartRecruiters, BambooHR,
-  Rippling). Greenhouse jobs on an employer's own site are checked only when a scan reads
+  shape, or on a source that pages its results (iCIMS, BambooHR, Rippling). Greenhouse jobs on an employer's own site are checked only when a scan reads
   that employer. Rule: `lib/closed-openings.mjs`.
 - Tested with synthetic boards, and the inbox in a real browser. Live boards are unverified.
 
@@ -207,8 +210,9 @@ Every commit of these is on main, so they can be closed without losing work:
 4. After a first scheduled scan on the Mac, open Portals, see which well-known employers
    did not answer and fix or drop those rows. Then add the ones listed as left out.
 5. Confirm the list above on the Mac.
-6. SmartRecruiters' public record carries an `active` flag: use it to cover saved
-   SmartRecruiters jobs the same way as Workday.
+6. Open one closed SmartRecruiters job's public record
+   (`api.smartrecruiters.com/v1/companies/<company>/postings/<id>`). If it answers "not
+   found", treat that as closed too, under the same guard as Workday in `openingListed`.
 
 ## Rules that still hold
 

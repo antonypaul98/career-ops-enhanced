@@ -78,7 +78,7 @@ import { loadProviders } from './providers/_registry.mjs';
 import { employmentVerdict, sponsorshipVerdict, clearanceVerdict, matchesQualificationFilter } from './lib/explore-qualifier.mjs';
 import { boardId, loadReviewedEmployers, reviewedEntries } from './lib/reviewed-employers.mjs';
 import { saveSourceHealth } from './lib/source-health.mjs';
-import { createClosedCheck, loadClosedOpenings, pendingOpenings, saveClosedOpenings, workdayOpeningListed } from './lib/closed-openings.mjs';
+import { ASKED_ONE_BY_ONE, createClosedCheck, loadClosedOpenings, openingListed, pendingOpenings, saveClosedOpenings } from './lib/closed-openings.mjs';
 import { ROTATION_SCOPE_RE, advanceRotation, boardAnswered, loadRotation, planRotation, saveRotation } from './lib/scan-rotation.mjs';
 
 export { matchesQualificationFilter }; // scan.mjs applies the same filter
@@ -138,7 +138,7 @@ const CLOSED_OPENINGS_PATH = path.join(DATA_ROOT, 'data/closed-openings.json');
 // Boards read only to see whether their saved jobs are still listed. Small enough to
 // add about a minute; the longest unchecked go first, so the rest follow next time.
 const RECHECK_BOARDS_PER_RUN = 100;
-// The same for saved Workday jobs, each of which is one small request.
+// The same for saved Workday and SmartRecruiters jobs, each of which is one small request.
 const RECHECK_POSTINGS_PER_RUN = 100;
 
 export function loadCheckpoint(file = CHECKPOINT_PATH) {
@@ -1625,7 +1625,7 @@ async function main() {
   // ── Saved jobs whose board was not in this run's slice ─────────────
   // Scheduled runs only: a manual sweep without a limit reads every board anyway.
   if (opts.rotate && !stoppedByOutage && !stopping) {
-    const boards = closedCheck.unread(opts.ats.filter((ats) => SOURCES[ats] && ats !== 'workday'), RECHECK_BOARDS_PER_RUN);
+    const boards = closedCheck.unread(opts.ats.filter((ats) => SOURCES[ats] && !ASKED_ONE_BY_ONE.includes(ats)), RECHECK_BOARDS_PER_RUN);
     await parallelEach(boards, SINGLE_HOST_CONCURRENCY, async ({ source, board }) => {
       const entry = SOURCES[source].toEntry(board);
       try {
@@ -1646,9 +1646,9 @@ async function main() {
       }
       return sites.get(site);
     };
-    const postings = opts.ats.includes('workday') ? closedCheck.unread(['workday'], RECHECK_POSTINGS_PER_RUN) : [];
+    const postings = closedCheck.unread(opts.ats.filter((ats) => ASKED_ONE_BY_ONE.includes(ats)), RECHECK_POSTINGS_PER_RUN);
     await parallelEach(postings, SINGLE_HOST_CONCURRENCY, async ({ id }) => {
-      closedCheck.posting(id, await workdayOpeningListed(id, siteAnswers));
+      closedCheck.posting(id, await openingListed(id, siteAnswers));
     }, null, () => stopping);
   }
 

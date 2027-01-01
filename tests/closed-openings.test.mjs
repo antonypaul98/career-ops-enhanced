@@ -110,6 +110,44 @@ globalThis.fetch = async (raw) => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('a scheduled scan asks for each saved SmartRecruiters job by its own record', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'closed-smartrecruiters-'));
+  const sr = (id) => `https://jobs.smartrecruiters.com/SyntheticCo/${id}-engineer`;
+  try {
+    mkdirSync(path.join(root, 'data/cache/ats-companies'), { recursive: true });
+    writeFileSync(path.join(root, 'portals.yml'), 'title_filter:\n  positive: [engineer]\n');
+    writeFileSync(path.join(root, 'data/cache/ats-companies/lever.json'), '[]');
+    writeFileSync(path.join(root, 'data/pipeline.md'), `## Pendientes\n${[1, 2, 3, 4, 5].map((id) => row(sr(id))).join('\n')}\n`);
+    writeFileSync(path.join(root, 'stub.mjs'), `
+import { appendFileSync } from 'node:fs';
+globalThis.fetch = async (raw) => {
+  const url = new URL(raw);
+  appendFileSync(${JSON.stringify(path.join(root, 'calls.txt'))}, url.href + '\\n');
+  const id = url.pathname.match(/SyntheticCo\\/postings\\/(\\d+)$/)?.[1];
+  if (!id) return Response.json({ totalFound: 0, content: [] });
+  if (id === '3') return Response.json({}, { status: 404 });
+  if (id === '4') return Response.json({ id, name: 'Engineer' });
+  if (id === '5') return Response.json({ id: '99', active: false });
+  return Response.json({ id, active: id === '1' });
+};`);
+    const sweep = (ats) => {
+      const out = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(root, 'stub.mjs')).href, path.join(ROOT, 'scan-ats-full.mjs'),
+        '--ats', ats, '--limit', '5', '--json', '--rotate', 'daily'], {
+        cwd: ROOT, encoding: 'utf8', timeout: 60_000,
+        env: { ...process.env, CAREER_OPS_ROOT: root, CAREER_OPS_PORTALS: path.join(root, 'portals.yml'), CAREER_OPS_TRACKER: '' },
+      });
+      assert.equal(out.status, 0, out.stderr);
+      return JSON.parse(out.stdout).savedJobs;
+    };
+    assert.deepEqual(sweep('lever'), { checked: 0, gone: 0 });
+    assert.equal(existsSync(path.join(root, 'calls.txt')), false, 'a source the user switched off is not contacted');
+    assert.deepEqual(sweep('smartrecruiters'), { checked: 2, gone: 1 });
+    assert.deepEqual(Object.keys(loadClosedOpenings(path.join(root, 'data/closed-openings.json')).gone), [sr(2)],
+      'a missing record, one without the flag and the record of another job prove nothing');
+    assert.equal(readFileSync(path.join(root, 'calls.txt'), 'utf8').match(/SyntheticCo\/postings\/\d+$/gm).length, 5, 'each saved job is asked for once');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a scheduled scan marks saved jobs that were taken down, and says so', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'closed-openings-'));
   const pipeline = path.join(root, 'data/pipeline.md');
