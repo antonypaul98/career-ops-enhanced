@@ -125,6 +125,7 @@ Merges batch tracker additions (`batch/tracker-additions/*.tsv`) into `applicati
 npm run merge                 # apply merge
 npm run merge -- --dry-run    # preview without writing
 npm run merge -- --verify     # merge then run verify-pipeline
+node merge-tracker.mjs --add-only                 # new rows only; a match prints ALREADY_TRACKED #N and changes nothing
 node merge-tracker.mjs --backfill-urls            # explicitly add/backfill the optional URL column
 node merge-tracker.mjs --backfill-urls --dry-run  # preview the schema migration and fills
 ```

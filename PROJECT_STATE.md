@@ -108,8 +108,12 @@ Every commit of these is on main, so they can be closed without losing work:
   Rule: `web/src/lib/applied-report.mjs`. Verified receipts keep their own path (docs/C13).
 - A status change without those answers is still refused, and the assistant only opens the role.
 - Checked in a real browser with synthetic data (the Apply page with a faked employer form).
-- Not covered: a job never scored has no tracker row, so it cannot be recorded yet; and
-  correcting the day does not move a follow-up date that was already planned.
+- A job that was never scored can be recorded too: "I applied" on an inbox job, or "Record an
+  application" on Pipeline for one found elsewhere. It gets one tracker row with score "N/A",
+  leaves the inbox, and scoring it later fills in the same row. A job already in the tracker is
+  shown instead, and its row is not changed (`merge-tracker.mjs --add-only`). A tracker without
+  a URL column keeps the link in Notes. Rule: `web/src/lib/record-application.mjs`.
+- Not covered: correcting the day does not move a follow-up date that was already planned.
 
 ## What Today shows
 
@@ -371,13 +375,9 @@ Every commit of these is on main, so they can be closed without losing work:
 8. Open one closed SmartRecruiters job's public record
    (`api.smartrecruiters.com/v1/companies/<company>/postings/<id>`). If it answers "not
    found", treat that as closed too, under the same guard as Workday in `openingListed`.
-9. Let the user record an application for an inbox job that was never scored, or for a job
-   found elsewhere (a tracker row through `merge-tracker.mjs`, score "N/A").
-   Do this next: it can reserve a number, merge one row from its own temporary additions
-   folder (`CAREER_OPS_ADDITIONS`), then use the same `set-status.mjs` call as `/api/status`.
-   Run the merge with `--dry-run` first: a similar title at the same employer counts as a
-   duplicate, and the user should be shown that row instead.
-10. Let the user store an answer-by date for an offer, and show it on Today.
+9. Do this next: let the user store an answer-by date for an offer, and show it on Today.
+10. Inbox Skip looks for `pipeline-lock.mjs` in the data folder (`api/inbox/skip/route.ts`), so it
+    is refused when `CAREER_OPS_ROOT` holds data only. `rootScript("pipeline-lock")` is the fix.
 11. Saving a score looks for the core scripts in the data folder (`evaluation-persist.mjs`), so it
     probably fails when `CAREER_OPS_ROOT` points at a folder with data only. Read, not reproduced.
 

@@ -10,6 +10,8 @@ import { CompanyLogo } from "@/components/company-logo";
 import { canonStatus, scoreNum, scoreTone } from "@/lib/format";
 import { StatusSelect } from "@/components/status-select";
 import { applicationKey, applySavedStatus } from "@/lib/pipeline-status.mjs";
+import { RecordApplicationDialog } from "@/components/record-application";
+import type { AppliedJob } from "@/components/applied-dialog";
 import { InboxTriage } from "@/components/inbox/inbox-triage";
 import { cn } from "@/lib/cn";
 import { companyPresentation, companySearchText } from "@/lib/company-presentation.mjs";
@@ -51,6 +53,13 @@ export function PipelineView({
   // intervening snapshots and discards it when the refresh transition settles.
   const [visibleApplications, showSavedStatus] = useOptimistic(applications, applySavedStatus<Application>);
   const [announcement, setAnnouncement] = useState("");
+  // An application for a job with no tracker row: the dialog, then what was saved.
+  const [recording, setRecording] = useState<AppliedJob | null>(null);
+  const [recorded, setRecorded] = useState<{ n: string; text: string } | null>(null);
+  const openRecording = (job: AppliedJob) => {
+    setRecorded(null);
+    setRecording(job);
+  };
   const activeTab = useRef<HTMLButtonElement>(null);
 
   // The URL is the SINGLE source of truth for tab/min/sort/dir, so the home stat
@@ -136,6 +145,14 @@ export function PipelineView({
             <span className="tabular-nums">{visibleApplications.length}</span> tracked
           </p>
         </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => openRecording({ company: "", role: "", url: "" })}
+          className="rounded-md border border-border px-3 py-2 text-sm text-muted transition-colors hover:border-brand/40 hover:text-brand max-sm:min-h-[44px]"
+        >
+          Record an application
+        </button>
         {/* the tracker has its own search; the inbox brings its own facet filters */}
         {tab !== "INBOX" && (
           <div className="relative w-64 max-w-[40vw]">
@@ -148,6 +165,7 @@ export function PipelineView({
             />
           </div>
         )}
+        </div>
       </div>
 
       {/* tabs */}
@@ -181,6 +199,29 @@ export function PipelineView({
 
       <p role="status" className="sr-only">{announcement}</p>
 
+      {/* Always mounted: a status region that appears with its text is often not read out. */}
+      <div role="status">
+        {recorded && (
+          <p className="mt-3 rounded-lg border border-brand/30 bg-brand-soft px-3 py-2 text-sm">
+            {recorded.text}{" "}
+            <Link href={`/pipeline/${recorded.n}`} className="font-medium text-brand hover:underline">
+              Open #{recorded.n}
+            </Link>
+          </p>
+        )}
+      </div>
+      {recording && (
+        <RecordApplicationDialog
+          job={recording}
+          onClose={() => setRecording(null)}
+          onRecorded={(saved, job) => {
+            setRecording(null);
+            setRecorded({ n: saved.n, text: `Recorded: you applied to ${job.company} — ${job.role}. Your first follow-up is planned.${saved.note ? ` ${saved.note}` : ""}` });
+            router.refresh();
+          }}
+        />
+      )}
+
       {tab !== "INBOX" && minFilter != null && (
         <div className="mt-3 flex items-center gap-2">
           <span className="text-xs text-faint">Filtered:</span>
@@ -199,7 +240,7 @@ export function PipelineView({
       {tab === "INBOX" ? (
         /* ── Inbox: the triage surface (Abundance → Triage → Shortlist → Score) ── */
         pendingInbox.length > 0 ? (
-          <InboxTriage inbox={pendingInbox} />
+          <InboxTriage inbox={pendingInbox} onApplied={(job) => openRecording({ company: job.company, role: job.role, url: job.url })} />
         ) : (
           <InboxEmpty count={0} filtered={false} />
         )

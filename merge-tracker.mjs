@@ -41,6 +41,8 @@ const MERGE_TRACKER_USAGE = `Usage: node merge-tracker.mjs [options]
 
 Options:
   --dry-run        Preview the merge without writing files
+  --add-only       Add new rows only: an addition that matches an existing row
+                   is reported as "ALREADY_TRACKED #N" and changes nothing
   --verify         Run pipeline verification after a successful merge
   --migrate        Rewrite legacy report links relative to the tracker
   --migrate-via    Add the Via column to a legacy tracker
@@ -50,7 +52,7 @@ Options:
 // does not know was dropped without a word: `--dryrun` ran the real merge,
 // rewrote applications.md and moved the TSVs into merged/ -- the one outcome
 // --dry-run exists to prevent. Reject it before anything is read or written.
-const MERGE_TRACKER_KNOWN_FLAGS = ['--dry-run', '--verify', '--migrate', '--migrate-via', '--backfill-urls', '--help', '-h'];
+const MERGE_TRACKER_KNOWN_FLAGS = ['--dry-run', '--add-only', '--verify', '--migrate', '--migrate-via', '--backfill-urls', '--help', '-h'];
 validateFlags(process.argv.slice(2), MERGE_TRACKER_KNOWN_FLAGS, MERGE_TRACKER_USAGE);
 
 // Executable hooks live beside this script even when user data is redirected
@@ -123,6 +125,10 @@ const FAILED_REPORT_NUMBERS = loadFailedReportNumbers(BATCH_STATE_FILE);
 // the warning can say what the user is most likely looking at (#4505).
 const COMPLETED_REPORT_NUMBERS = reportNumbersWithStatus(BATCH_STATE_FILE, 'completed');
 const DRY_RUN = process.argv.includes('--dry-run');
+// For a job the user names by hand (the dashboard's "I applied"). A match there
+// is a question for the user, not an update: the merge below would refresh the
+// row's date and notes from an entry that says nothing about that job.
+const ADD_ONLY = process.argv.includes('--add-only');
 const VERIFY = process.argv.includes('--verify');
 const MIGRATE = process.argv.includes('--migrate');
 const MIGRATE_VIA = process.argv.includes('--migrate-via');
@@ -1673,6 +1679,9 @@ for (const file of tsvFiles) {
   // you have not told me which posting you are" is a good reason to stay out.
   const urlBlocksHeuristic = (cand) => {
     if (urlDiffers(cand)) return true;
+    // Under --add-only a match is only shown, never written, so a job named
+    // without its link must not slip past the row that has one.
+    if (ADD_ONLY) return false;
     return Boolean(normalizeUrl(cand.url)) && !addUrl;
   };
 
@@ -1839,6 +1848,12 @@ for (const file of tsvFiles) {
     };
     duplicate = existingApps.find(app => fuzzyTierMatch(app, false))
       || existingApps.find(app => fuzzyTierMatch(app, true));
+  }
+
+  if (duplicate && ADD_ONLY) {
+    console.log(`ALREADY_TRACKED #${duplicate.num}`);
+    skipped++;
+    continue;
   }
 
   if (duplicate) {

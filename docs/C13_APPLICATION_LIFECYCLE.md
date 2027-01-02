@@ -70,7 +70,9 @@ for human backfills and corrections. Enhanced automated observations must use
 the evidence flag. The dashboard's human path is its status menu (and "Mark
 applied" on the Apply page): choosing Applied asks the candidate for the day they
 sent it and what confirmed it, and records "self-reported" in Notes. That note is
-the candidate's word, not verified evidence. `/api/status` refuses Applied without
+the candidate's word, not verified evidence. For a job with no tracker row ("I applied" in the
+inbox, "Record an application" on Pipeline), `/api/applied` first adds an unscored row through
+`merge-tracker.mjs --add-only`, then does the same. `/api/status` refuses Applied without
 it, and the assistant can only open the role, never record it. After recording a verified outcome event, the existing
 `outcome.mjs` can archive artifacts and verbatim feedback; its journal is not
 submission evidence and must not invent an employer rejection from silence.
