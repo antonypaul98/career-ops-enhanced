@@ -1,11 +1,8 @@
-import fs from "node:fs";
 import { profilePatchError } from "@/lib/profile-patch.mjs";
-import path from "node:path";
 import * as yaml from "js-yaml";
 import { careerOpsRoot } from "@/lib/career-ops";
 import { atomicWriteWithBackup } from "@/lib/core/safe-write";
-import { isMapping } from "@/lib/portals-config.mjs";
-import { starterProfile } from "@/lib/example-profile.mjs";
+import { profileForWrite } from "@/lib/core/profile-file";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,34 +68,9 @@ export async function POST(req: Request) {
   const proposed = patchToProfile(payload as ProfilePatch);
   if (Object.keys(proposed).length === 0) return Response.json({ error: "nothing to write" }, { status: 400 });
 
-  const root = careerOpsRoot();
-  const file = path.join(root, "config", "profile.yml");
-  let base: Record<string, unknown> = {};
-  let seeded = false;
-  // DATA-LOSS GUARD (maintainer, bug-class #649/#704/#920/#958): distinguish
-  // "no profile yet" (safe to seed from the example) from "profile EXISTS but is
-  // malformed" (NEVER overwrite — that would silently destroy the user's data).
-  if (!fs.existsSync(file)) {
-    try {
-      base = starterProfile(yaml.load(fs.readFileSync(path.join(root, "config", "profile.example.yml"), "utf8")));
-      seeded = Object.keys(base).length > 0;
-    } catch {
-      base = {};
-    }
-  } else {
-    let parsed: unknown;
-    try {
-      parsed = yaml.load(fs.readFileSync(file, "utf8"));
-    } catch {
-      return Response.json({ error: "config/profile.yml exists but is not valid YAML — refusing to overwrite it." }, { status: 409 });
-    }
-    // Valid YAML can still be a list, scalar, or null. Treating those as an
-    // empty profile would discard the existing document on this partial write.
-    if (!isMapping(parsed)) {
-      return Response.json({ error: "config/profile.yml must contain named settings, not a list or single value. Refusing to overwrite it." }, { status: 409 });
-    }
-    base = parsed as Record<string, unknown>;
-  }
+  const current = profileForWrite(careerOpsRoot());
+  if ("error" in current) return Response.json({ error: current.error }, { status: 409 });
+  const { file, base, existed } = current;
 
   const merged = deepMerge(base, proposed);
   try {
@@ -108,5 +80,5 @@ export async function POST(req: Request) {
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : "write failed" }, { status: 500 });
   }
-  return Response.json({ ok: true, seeded });
+  return Response.json({ ok: true, seeded: !existed && Object.keys(base).length > 0 });
 }

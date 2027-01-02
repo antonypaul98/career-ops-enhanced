@@ -16,9 +16,9 @@ export function resumeGaps(items, candidate) {
   }
   if (!has("skills")) gaps.push("No skills section. Job matching can't credit a skill that isn't listed.");
   if (!has("education")) gaps.push("No education section.");
-  if (!filled(candidate?.full_name)) gaps.push("No name in config/profile.yml.");
-  if (!filled(candidate?.email)) gaps.push("No email address in config/profile.yml.");
-  if (!filled(candidate?.linkedin)) gaps.push("No LinkedIn link in config/profile.yml.");
+  if (!filled(candidate?.full_name)) gaps.push("No name yet. Add it under Your details on the Config page.");
+  if (!filled(candidate?.email)) gaps.push("No email address yet. Add it under Your details on the Config page.");
+  if (!filled(candidate?.linkedin)) gaps.push("No LinkedIn link yet. Add it under Your details on the Config page.");
   return gaps;
 }
 

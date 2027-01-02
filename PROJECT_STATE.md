@@ -70,6 +70,18 @@ Every commit of these is on main, so they can be closed without losing work:
 - Scores and application answers still read the file as it is until the user removes them.
   Whether the user's own profile on the Mac is affected is unknown.
 
+## Your details
+
+- Config has a form for name, email, phone, location, links and US work authorization, which
+  before needed hand-editing `config/profile.yml`. Only edited fields are written, after a
+  backup; a file that cannot be read is never overwritten. Rule: `web/src/lib/profile-details.mjs`.
+- New optional key `location.sponsorship_later_in`: countries where the user can start now but
+  needs sponsorship later. Before, a US entry in `authorized_in` made scoring treat a "no
+  sponsorship" posting as no problem for them. The rule is in the English, Spanish and Russian
+  evaluation modes and the batch prompt. The wording was not tried with a live AI scoring run.
+- Checked in a real browser with a synthetic profile, not on the Mac. The saved-scan
+  sponsorship filter is separate and is not changed by this answer.
+
 ## Well-known US employers
 
 - Every US-only search and scheduled full scan now first checks 193 reviewed US
@@ -293,13 +305,14 @@ Every commit of these is on main, so they can be closed without losing work:
 4. After a first scheduled scan on the Mac, open Portals, see which well-known employers
    did not answer and fix or drop those rows. Then add the ones listed as left out.
 5. Confirm the list above on the Mac.
-6. Let the dashboard save phone, links, visa status and work authorization: the assistant's
-   `setProfile` covers only name, email, location, roles and pay, so the rest needs hand-editing
-   `config/profile.yml`. Then offer a US starting list for Exclude, which still holds German
-   student terms, and ignore the example archetypes in `providers/_profile-keywords.mjs`.
+6. Offer a US starting list for Exclude, which still holds German student terms, and ignore
+   the example archetypes in `providers/_profile-keywords.mjs`.
 7. Open one closed SmartRecruiters job's public record
    (`api.smartrecruiters.com/v1/companies/<company>/postings/<id>`). If it answers "not
    found", treat that as closed too, under the same guard as Workday in `openingListed`.
+8. Stopping `web/server.mjs` with SIGTERM leaves its Next process running and holding the
+   port (seen on Linux on 2027-01-02, by killing only the parent). Check it under the Mac's
+   daily restart, then pass the signal on.
 
 ## Optional, needs a free key
 

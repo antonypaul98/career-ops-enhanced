@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { CadenceSettings } from "@/components/followups/cadence-settings";
+import { ProfileDetails } from "@/components/profile-details";
 import { persistCliId, readSavedCliId } from "@/lib/saved-cli";
 import { keepIfInstalled, pickDefaultInstalled } from "@/lib/cli-pick.mjs";
 
@@ -107,6 +108,8 @@ export function ConfigForm() {
       <p className="mt-1 text-sm text-muted">
         Career Ops stores files on your computer. Your selected AI tool may send the CV and job content to its model provider.
       </p>
+
+      <ProfileDetails />
 
       {/* Engine mode */}
       <label className="mt-8 mb-2 block text-xs font-semibold uppercase tracking-[0.18em] text-muted">
