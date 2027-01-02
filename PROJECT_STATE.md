@@ -283,7 +283,7 @@ Every commit of these is on main, so they can be closed without losing work:
 
 - Stopping `web/server.mjs` with SIGTERM or SIGHUP left its Next server running with the port,
   so a restart failed or the browser kept showing the old version. The stop is now passed on,
-  and a server still busy after 10 seconds is X
+  and a server still busy after 10 seconds is ended. A scheduled scan that is running is not signalled.
 - Checked on Linux with the production build, including an open request and an immediate
   restart. Not tried on the Mac. A dashboard started before this fix still leaves its server
   behind once: if the next start says the port is in use, restart the Mac or end that process.
