@@ -37,9 +37,9 @@ test('every listed board is usable, unique, and backed by a link on that same bo
 test('well-known employers of cloud, platform and data engineers are read on every US-only scan', () => {
   const bySource = loadReviewedEmployers();
   const expected = {
-    greenhouse: ['Airbnb', 'Coinbase', 'MongoDB', 'Pinterest', 'Roblox', 'Rubrik', 'SoFi'],
-    ashby: ['Cursor', 'Modal', 'Notion', 'Plaid'],
-    workday: ['Adobe', 'Broadcom', 'Dell Technologies', 'Fidelity Investments', 'Fiserv', 'Hewlett Packard Enterprise', 'Target', 'Vanguard'],
+    greenhouse: ['Airbnb', 'Chainguard', 'Coinbase', 'Cribl', 'MongoDB', 'PagerDuty', 'Pinterest', 'Roblox', 'Rubrik', 'SoFi', 'Vercel'],
+    ashby: ['Cursor', 'LangChain', 'Modal', 'Notion', 'Perplexity', 'Plaid', 'Render'],
+    workday: ['Adobe', 'Broadcom', 'Dell Technologies', 'Fidelity Investments', 'Fiserv', 'GEICO', 'General Motors', 'Hewlett Packard Enterprise', 'Morgan Stanley', 'Red Hat', 'Target', 'Vanguard', 'Zillow'],
   };
   for (const [source, names] of Object.entries(expected)) {
     const read = reviewedEntries(bySource[source], SOURCES[source].toEntry).map((entry) => entry.name);

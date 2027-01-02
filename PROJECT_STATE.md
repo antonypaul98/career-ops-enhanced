@@ -43,8 +43,8 @@ Every commit of these is on main, so they can be closed without losing work:
 
 ## Well-known US employers
 
-- Every US-only search and scheduled full scan now first checks 113 reviewed US
-  employers (50 Greenhouse, 14 Ashby, 2 Lever, 47 Workday), on top of the rotating
+- Every US-only search and scheduled full scan now first checks 160 reviewed US
+  employers (69 Greenhouse, 17 Ashby, 2 Lever, 72 Workday), on top of the rotating
   slice, for the sources that are ticked. Before, each came round only once per lap
   of the directory. List and evidence: `data-static/us-employers.json`.
 - Results show the employer's real name ("Bank of America", not "ghr"). A scheduled
@@ -54,8 +54,17 @@ Every commit of these is on main, so they can be closed without losing work:
   the build environment, so none is confirmed as answering today.
 - Added 2027-01-01: 40, among them MongoDB, Airbnb, Coinbase, Pinterest, Notion, Cursor,
   Adobe, Dell, HPE, Target, Fidelity, Vanguard, Fiserv and Broadcom.
+- Added later on 2027-01-01: 47 more, among them Vercel, Cribl, PagerDuty, Chainguard,
+  Perplexity, Red Hat, Morgan Stanley, GEICO, General Motors, Nasdaq, Zillow and Expedia.
 - Still left out, because no job link on the listed board was found: Elastic (only a
-  referral board), Snowflake, Home Depot, T-Mobile, Equinix, Verizon, Zoom, Lowe's.
+  referral board), Snowflake, Home Depot, T-Mobile, Equinix, Verizon, Zoom, Lowe's, Nike,
+  Equifax, Fastly, Nuro, Fivetran. Morningstar's link is on a board the directory lacks, and
+  Applied Intuition has links on two systems, so which one is current is unknown.
+- Explore stops a source after 230 seconds by default. 72 Workday boards were not timed
+  against live boards: if Explore often says Workday was stopped early, raise
+  `scan.timeout_seconds` or trim the list. Scheduled scans have 25 minutes.
+- Amazon is not offered: the amazon.jobs robots.txt could not be read from the build
+  environment. `providers/amazon.mjs` stays for a board a user adds to `portals.yml`.
 
 ## SmartRecruiters
 
@@ -218,12 +227,13 @@ Every commit of these is on main, so they can be closed without losing work:
 - GitHub's macOS test machines were short on 2027-01-01 (#109 needed 10 attempts), so finished
   work was stacked, each branch holding the one before it. In order: `fix/same-job-two-sources`,
   `feat/rippling-source`, `feat/closed-saved-smartrecruiters`, `fix/us-only-place-lists`,
-  `fix/greenhouse-ashby-real-jobs` (all end in `-20270101`). If one is not on main yet, open or rerun its PR before starting new work.
+  `fix/greenhouse-ashby-real-jobs`, `feat/47-more-us-employers` (all end in `-20270101`). If one is not on main yet, open or rerun its PR before starting new work.
   Merging a later one also lands the earlier ones.
 
 ## Next
 
-1. From a machine that can reach it, read `https://<employer>.bamboohr.com/robots.txt`
+1. From a machine that can reach it, read `https://www.amazon.jobs/robots.txt`. If it allows
+   `/en/search.json`, offer Amazon with a US filter. Also read `https://<employer>.bamboohr.com/robots.txt`
    and one `/careers/<id>/detail`. If both agree with the above, add BambooHR to
    `DEFAULT_ATS` in `web/src/lib/explore.ts`; if robots.txt forbids it, remove it. Do the
    same for Rippling with `https://ats.rippling.com/robots.txt` and the page named above.
