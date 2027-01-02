@@ -228,6 +228,12 @@ const SLUG_RE = /^[A-Za-z0-9._-]+$/;
 // contiguous corrupted block, and none corresponds to a real company (#4454).
 const WORKDAY_JUNK_TENANT_RE = /^wd\d+$/i;
 
+// Accounts in the Lever directory that repost other companies' jobs. Jobgether's
+// postings say they are "listed on behalf of a partner company" and do not name it
+// (read 2027-01-01), so no role there can be confirmed at its employer, and its
+// board is so large (#4177) that it would crowd out real employers.
+const LEVER_REPOSTERS = new Set(['jobgether']);
+
 // SSRF guard / defense in depth: confirm a constructed careers_url actually
 // resolves to the expected ATS host before it reaches provider.fetch. Returns
 // the synthetic entry, or null if the URL won't parse or the host isn't canonical.
@@ -276,6 +282,7 @@ export const SOURCES = {
     // Whole directory behind one host — see SINGLE_HOST_CONCURRENCY.
     concurrency: SINGLE_HOST_CONCURRENCY,
     dataset: `${DATASET_BASE}/lever_companies.json`,
+    reposters: LEVER_REPOSTERS,
     toEntry: (slug) => SLUG_RE.test(String(slug))
       ? entryOnHost(String(slug), `https://jobs.lever.co/${slug}`, h => h === 'jobs.lever.co')
       : null,
@@ -1365,7 +1372,8 @@ async function main() {
     // the directory below, so they are neither read twice nor part of its place.
     const pinned = reviewedEntries(reviewed, source.toEntry);
     const pinnedIds = new Set((reviewed || []).map((row) => boardId(row.board)));
-    const directory = pinned.length ? list.filter((raw) => !pinnedIds.has(boardId(raw))) : list;
+    // Reposters are left out here, not in toEntry: their saved jobs are still rechecked.
+    const directory = list.filter((raw) => !pinnedIds.has(boardId(raw)) && !source.reposters?.has(boardId(raw)));
     if (opts.rotate) {
       // Unusable directory rows are removed first: counted against the limit, a
       // long run of them (see WORKDAY_JUNK_TENANT_RE) would leave empty scans.

@@ -39,6 +39,7 @@ test('well-known employers of cloud, platform and data engineers are read on eve
   const expected = {
     greenhouse: ['Airbnb', 'Chainguard', 'Coinbase', 'Cribl', 'MongoDB', 'PagerDuty', 'Pinterest', 'Roblox', 'Rubrik', 'SoFi', 'Vercel'],
     ashby: ['Cursor', 'LangChain', 'Modal', 'Notion', 'Perplexity', 'Plaid', 'Render'],
+    lever: ['AHEAD', 'Coalfire', 'FloQast', 'JumpCloud', 'Shield AI', 'Spotify', 'Sysdig', 'Veeva Systems', 'WHOOP'],
     workday: ['Adobe', 'Broadcom', 'Dell Technologies', 'Fidelity Investments', 'Fiserv', 'GEICO', 'General Motors', 'Hewlett Packard Enterprise', 'Morgan Stanley', 'Red Hat', 'Target', 'Vanguard', 'Zillow'],
   };
   for (const [source, names] of Object.entries(expected)) {
@@ -120,5 +121,15 @@ test('a random Explore sample includes the employers; without the flag nothing c
     assert.deepEqual([...plain.visited].sort(), companies.slice(0, 3));
     assert.equal('usEmployers' in plain.json, false);
     assert.equal(sweep(root, ['--limit', '3', '--us-employers']).code, 1, 'needs --rotate or --shuffle');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a reposting account in the directory is never read as an employer', () => {
+  const root = sandbox(['jobgether', 'Jobgether', ...companies]);
+  try {
+    const run = sweep(root, ['--limit', '5', '--rotate', 'daily']);
+    assert.deepEqual([...run.visited].sort(), companies.slice(0, 5));
+    assert.equal(run.json.rotation.lever.total, companies.length);
+    assert.equal(sweep(root, ['--dry-run']).visited.some((slug) => /jobgether/i.test(slug)), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

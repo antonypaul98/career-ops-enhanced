@@ -43,8 +43,8 @@ Every commit of these is on main, so they can be closed without losing work:
 
 ## Well-known US employers
 
-- Every US-only search and scheduled full scan now first checks 160 reviewed US
-  employers (69 Greenhouse, 17 Ashby, 2 Lever, 72 Workday), on top of the rotating
+- Every US-only search and scheduled full scan now first checks 180 reviewed US
+  employers (69 Greenhouse, 17 Ashby, 22 Lever, 72 Workday), on top of the rotating
   slice, for the sources that are ticked. Before, each came round only once per lap
   of the directory. List and evidence: `data-static/us-employers.json`.
 - Results show the employer's real name ("Bank of America", not "ghr"). A scheduled
@@ -56,6 +56,14 @@ Every commit of these is on main, so they can be closed without losing work:
   Adobe, Dell, HPE, Target, Fidelity, Vanguard, Fiserv and Broadcom.
 - Added later on 2027-01-01: 47 more, among them Vercel, Cribl, PagerDuty, Chainguard,
   Perplexity, Red Hat, Morgan Stanley, GEICO, General Motors, Nasdaq, Zillow and Expedia.
+- Added 2027-01-02: 20 on Lever, among them Veeva, Spotify, Shield AI, WHOOP, Sysdig,
+  JumpCloud, AHEAD and Coalfire. Each posting was read, most from stored copies dated
+  October 2026 to January 2027 or undated, so none is confirmed open. Rackspace and
+  Belvedere Trading were left out: their postings did not load. No iCIMS employer is
+  reviewed yet; that is the next gap.
+- Full scans skip Jobgether's Lever account (`LEVER_REPOSTERS` in `scan-ats-full.mjs`). It
+  reposts other companies' jobs without naming them, so they cannot be confirmed at the
+  employer. Its jobs already in the inbox stay, and are still checked for closure.
 - Still left out, because no job link on the listed board was found: Elastic (only a
   referral board), Snowflake, Home Depot, T-Mobile, Equinix, Verizon, Zoom, Lowe's, Nike,
   Equifax, Fastly, Nuro, Fivetran. Morningstar's link is on a board the directory lacks, and
@@ -227,7 +235,8 @@ Every commit of these is on main, so they can be closed without losing work:
 - GitHub's macOS test machines were short on 2027-01-01 (#109 needed 10 attempts), so finished
   work was stacked, each branch holding the one before it. In order: `fix/same-job-two-sources`,
   `feat/rippling-source`, `feat/closed-saved-smartrecruiters`, `fix/us-only-place-lists`,
-  `fix/greenhouse-ashby-real-jobs`, `feat/47-more-us-employers` (all end in `-20270101`). If one is not on main yet, open or rerun its PR before starting new work.
+  `fix/greenhouse-ashby-real-jobs`, `feat/47-more-us-employers` (all end in `-20270101`),
+  then `feat/lever-us-employers-20270102`. If one is not on main yet, open or rerun its PR before starting new work.
   Merging a later one also lands the earlier ones.
 
 ## Next
