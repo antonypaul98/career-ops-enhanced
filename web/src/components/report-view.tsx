@@ -113,7 +113,7 @@ export function ReportView({
         {app?.role && <p className="mt-1 text-muted">{app.role}</p>}
 
         <div className="mt-4 flex flex-wrap items-center gap-2.5">
-          {app && <StatusSelect n={id} current={app.status} />}
+          {app && <StatusSelect n={id} current={app.status} applicationLabel={`${company?.label ?? app.company} — ${app.role} (#${id})`} />}
           <GeneratePdfButton n={id} company={app?.company ?? meta?.title ?? id} pdfReady={pdfReady} />
           {coverReady && (
             <a

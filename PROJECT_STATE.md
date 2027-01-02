@@ -87,6 +87,19 @@ Every commit of these is on main, so they can be closed without losing work:
 - Checked in a real browser with a synthetic profile, not on the Mac. The saved-scan
   sponsorship filter is separate and is not changed by this answer.
 
+## Recording an application you sent yourself
+
+- The dashboard refused "Applied" everywhere: the status menu, the Apply page's "Mark applied"
+  button, and the assistant, which still said "Marked as Applied". Someone who applied on the
+  employer's own site could not record it, so no follow-up was ever planned.
+- Choosing Applied now asks for the day it was sent and what confirmed it (the site, or an
+  email). It is saved in Notes as "self-reported", and the first follow-up counts from that day.
+  Rule: `web/src/lib/applied-report.mjs`. Verified receipts keep their own path (docs/C13).
+- A status change without those answers is still refused, and the assistant only opens the role.
+- Checked in a real browser with synthetic data (the Apply page with a faked employer form).
+- Not covered: a job never scored has no tracker row, so it cannot be recorded yet; and
+  correcting the day does not move a follow-up date that was already planned.
+
 ## Scores use the user's own target roles
 
 - Scoring reads the "Your Target Roles" table in `modes/_profile.md`, which ships with the
@@ -342,6 +355,9 @@ Every commit of these is on main, so they can be closed without losing work:
 8. Open one closed SmartRecruiters job's public record
    (`api.smartrecruiters.com/v1/companies/<company>/postings/<id>`). If it answers "not
    found", treat that as closed too, under the same guard as Workday in `openingListed`.
+9. Let the user record an application for an inbox job that was never scored, or for a job
+   found elsewhere (a tracker row through `merge-tracker.mjs`, score "N/A").
+10. Show an open offer on Today: a row with status Offer appears in no section there.
 
 ## Optional, needs a free key
 

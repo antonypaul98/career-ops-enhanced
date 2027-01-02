@@ -41,6 +41,11 @@ test("inline Pipeline status browser flow (disposable data only)", { skip: !url 
   const tab = (name) => page.getByRole("button", { name: new RegExp(`^${name} \\d+$`) });
   const edit = (n) => row(n).getByRole("button", { name: /^Edit status/ });
   const select = (n) => row(n).getByRole("combobox");
+  async function reportApplied() {
+    const dialog = page.getByRole("dialog", { name: "Record that you applied" });
+    await dialog.getByLabel("I got a confirmation email").check();
+    await dialog.getByRole("button", { name: "Record as applied" }).click();
+  }
   async function until(check) {
     const start = Date.now();
     while (!await check()) {
@@ -88,6 +93,7 @@ test("inline Pipeline status browser flow (disposable data only)", { skip: !url 
     });
     await edit(11).click();
     await select(11).selectOption("Applied");
+    await reportApplied();
     assert.equal(await select(11).isDisabled(), true);
     assert.equal(await row(11).getByRole("button", { name: /^Cancel editing/ }).isDisabled(), true);
     assert.equal(await edit(12).isEnabled(), true);
@@ -117,6 +123,7 @@ test("inline Pipeline status browser flow (disposable data only)", { skip: !url 
     });
     await edit(11).click();
     await select(11).selectOption("Applied");
+    await reportApplied();
     await until(() => row(11).count().then((count) => count === 0));
     await until(() => tab("EVALUATED").innerText().then((text) => /^EVALUATED\s+1$/.test(text)));
     assert.match(await tab("APPLIED").innerText(), /^APPLIED\s+2$/);

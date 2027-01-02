@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
-import { careerOpsRoot, rootScript } from "@/lib/career-ops";
+import { careerOpsRoot, readApplications, rootScript } from "@/lib/career-ops";
+import { previousAppliedNote, readAppliedReport } from "@/lib/applied-report.mjs";
+import { localISODate } from "@/lib/followups";
 import { canonicalizeStatus } from "@/lib/core/states";
 import { parseCliJson, trackerRowArg, clientErrorMessage, statusEvidenceError } from "@/lib/status-cli.mjs";
 
@@ -105,7 +107,7 @@ function runSetStatus(args: string[]): Promise<CliResult> {
 // the document from the end rather than from the first `{`.
 
 export async function POST(req: Request) {
-  let body: { n?: string; status?: string };
+  let body: { n?: string; status?: string; applied?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -126,7 +128,11 @@ export async function POST(req: Request) {
   // set-status.mjs validates again against states.yml — this is a fast path,
   // not the authority.
   const canon = canonicalizeStatus(status);
-  const evidenceError = statusEvidenceError(canon);
+  // Applied is the one state that claims something happened outside this app.
+  // Without the user's own report of it (`applied`), it is refused as before.
+  const report = canon === "Applied" && body.applied !== undefined ? readAppliedReport(body.applied, localISODate()) : null;
+  if (report && !report.ok) return NextResponse.json({ error: report.error }, { status: 400 });
+  const evidenceError = report ? null : statusEvidenceError(canon);
   if (evidenceError) return NextResponse.json({ error: evidenceError }, { status: 409 });
   if (!canon) {
     return NextResponse.json({ error: `not a canonical status: ${status}` }, { status: 400 });
@@ -159,12 +165,19 @@ export async function POST(req: Request) {
   // --row: `n` is the tracker's # column, the same key this route has always
   // matched on. It is NOT a report number — the two counters diverge
   // permanently — so naming the number space is required, not cosmetic.
+  const reportArgs: string[] = [];
+  if (report?.ok) {
+    reportArgs.push("--on", report.on, "--note", report.note);
+    const earlier = previousAppliedNote(readApplications().find((a) => a.n === row)?.notes);
+    if (earlier && earlier !== report.note) reportArgs.push("--replace-note", earlier);
+  }
   const { code, stdout, stderr, spawnFailed, timedOut } = await runSetStatus([
     "--row",
     row,
     canon,
     "--source",
     "web",
+    ...reportArgs,
     "--json",
   ]);
   const parsed = parseCliJson(stdout);

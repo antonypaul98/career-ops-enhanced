@@ -262,6 +262,13 @@ const ACTIONS: Record<string, ActionDef> = {
       const status = String(raw.status ?? "").trim();
       const canon = CANON_STATUS.find((s) => s.toLowerCase() === status.toLowerCase());
       if (!n || !canon) return { status: "ignored", note: "need an application # and a canonical status" };
+      // A submission is the user's to report, on the role's own page. The route
+      // refuses it from here, so saying "Marked as Applied" would be untrue.
+      if (canon === "Applied") {
+        if (!/^\d+$/.test(n)) return { status: "ignored", note: "need an application #" };
+        ctx.push(`/pipeline/${n}`);
+        return { status: "done", note: `Opened #${n}. If you sent this application, choose Applied in its status menu and say when.` };
+      }
       const app = ctx.applications.find((a) => a.n === n);
       const label = app ? `${app.company} · ${app.role}` : `#${n}`;
       return {
