@@ -19,7 +19,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os, { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -274,6 +274,64 @@ test("an unknown command prints usage and exits 1 without starting next", () => 
   assert.equal(run.status, 1);
   assert.equal(run.argv, null, "next must not run for an unknown command");
   assert.ok(run.stderr.includes("Usage: node server.mjs"), "usage should be printed");
+});
+
+// --- stopping it ------------------------------------------------------------
+
+/** Start the launcher, signal only the launcher once next is up, report both. */
+async function stopLauncher(signal, body) {
+  const root = stubbedWebRoot({ body: `console.log(process.pid);setInterval(() => {}, 1000);${body}` });
+  const launcher = spawn(process.execPath, [join(root, "server.mjs"), "start"], {
+    stdio: ["ignore", "pipe", "ignore"],
+    env: { PATH: process.env.PATH },
+  });
+  let nextPid;
+  try {
+    let out = "";
+    for await (const chunk of launcher.stdout.iterator({ destroyOnReturn: false })) {
+      out += chunk;
+      if (out.includes("ready")) break;
+    }
+    nextPid = Number.parseInt(out, 10);
+    assert.ok(nextPid > 0, `no pid from the stub: ${out}`);
+    const exited = new Promise((resolve) => launcher.once("exit", resolve));
+    launcher.kill(signal);
+    const status = await exited;
+    let nextAlive = true;
+    try { process.kill(nextPid, 0); } catch { nextAlive = false; }
+    return { status, nextAlive };
+  } finally {
+    // Clean up even when the assertion is about to fail: an orphan is the bug.
+    if (nextPid) try { process.kill(nextPid, "SIGKILL"); } catch { /* gone */ }
+    launcher.kill("SIGKILL");
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// Windows ends a signalled process outright, so there is nothing to forward.
+const posixOnly = { skip: process.platform === "win32" && "no POSIX signals", timeout: 30_000 };
+
+test("stopping the launcher stops next, so the port is free for the next start", posixOnly, async () => {
+  // Given a running dashboard, stopped the way a service manager does it: the
+  // signal goes to the launcher alone, not to the whole terminal group
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+    const run = await stopLauncher(signal, 'console.log("ready");');
+    // Then next is gone by the time the launcher reports back
+    assert.equal(run.nextAlive, false, `next outlived ${signal}`);
+    assert.equal(run.status, 128 + os.constants.signals[signal]);
+  }
+});
+
+test("next's own orderly exit status survives a stop", posixOnly, async () => {
+  const run = await stopLauncher("SIGTERM", 'process.on("SIGTERM", () => process.exit(7));console.log("ready");');
+  assert.deepEqual(run, { status: 7, nextAlive: false });
+});
+
+test("a next that never finishes its open requests is still stopped", posixOnly, async () => {
+  // Given a next that hears the signal and waits, as it does for a running scan
+  const run = await stopLauncher("SIGTERM", 'process.on("SIGTERM", () => {});console.log("ready");');
+  // Then the launcher ends it after the grace, and reports what was asked for
+  assert.deepEqual(run, { status: 128 + os.constants.signals.SIGTERM, nextAlive: false });
 });
 
 // --- the scripts that reach it --------------------------------------------

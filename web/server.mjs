@@ -10,7 +10,7 @@
 // and coverage contracts (validate-system-paths-coverage.mjs EXCLUDE_PREFIXES),
 // so lib/cli-flags.mjs and lib/is-main-module.mjs are out of reach by design.
 
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import os from "node:os";
 import { dirname, join } from "node:path";
@@ -89,18 +89,36 @@ try {
 // resolves the checkout as `resolve(process.cwd(), "..")`, so a run started from
 // the repo root would otherwise read the repo's PARENT as the career-ops root.
 //
-// spawnSync because the child runs until Ctrl-C and this process has nothing to
-// do meanwhile. The terminal delivers SIGINT to the whole foreground group, so
-// next shuts itself down; re-signalling it from here would only double up.
-const result = spawnSync(process.execPath, [nextEntry, ...plan.argv], {
+// Asynchronous so this process can hear a stop request. Blocked in spawnSync it
+// died on the signal alone, leaving next running with the port: the next start
+// then failed, or the browser kept showing the version from before an update.
+const child = spawn(process.execPath, [nextEntry, ...plan.argv], {
   cwd: dirname(fileURLToPath(import.meta.url)),
   stdio: "inherit",
 });
 
-if (result.error) {
-  console.error(`Could not start next: ${result.error.message}`);
-  process.exit(1);
+// next finishes open requests before it exits, and a scan can hold one for many
+// minutes. This stays under the 20 s launchd allows before it kills the job.
+const STOP_GRACE_MS = 10_000;
+let stopSignal = null;
+// Ctrl-C reaches next from the terminal as well; it ignores the second copy.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(signal, () => {
+    child.kill(signal);
+    if (stopSignal) return;
+    stopSignal = signal;
+    setTimeout(() => child.kill("SIGKILL"), STOP_GRACE_MS).unref();
+  });
 }
-// A signalled child reports status null. Exiting 128+signal keeps a SIGTERM
-// distinguishable from a startup failure.
-process.exit(result.signal ? 128 + (os.constants.signals[result.signal] ?? 0) : result.status ?? 1);
+
+child.once("error", (error) => {
+  console.error(`Could not start next: ${error.message}`);
+  process.exit(1);
+});
+// A signalled child reports a null code. Exiting 128+signal keeps a SIGTERM
+// distinguishable from a startup failure. When the grace ran out, the signal
+// that was asked for is reported, not the SIGKILL that enforced it.
+child.once("exit", (code, signal) => {
+  const reported = signal && (stopSignal ?? signal);
+  process.exit(reported ? 128 + (os.constants.signals[reported] ?? 0) : code ?? 1);
+});

@@ -279,6 +279,16 @@ Every commit of these is on main, so they can be closed without losing work:
   answers that for a lock folder still being removed. It now waits, as the core locks do. Found
   by a failed Windows check on #114. A refusal that lasts is still reported.
 
+## Stopping the dashboard
+
+- Stopping `web/server.mjs` with SIGTERM or SIGHUP left its Next server running with the port,
+  so a restart failed or the browser kept showing the old version. The stop is now passed on,
+  and a server still busy after 10 seconds is X
+- Checked on Linux with the production build, including an open request and an immediate
+  restart. Not tried on the Mac. A dashboard started before this fix still leaves its server
+  behind once: if the next start says the port is in use, restart the Mac or end that process.
+- Not covered: a launcher killed with SIGKILL, and Windows.
+
 ## Version label
 
 - The version and commit in the corner label and in bug reports are now fixed when the
@@ -310,9 +320,8 @@ Every commit of these is on main, so they can be closed without losing work:
 7. Open one closed SmartRecruiters job's public record
    (`api.smartrecruiters.com/v1/companies/<company>/postings/<id>`). If it answers "not
    found", treat that as closed too, under the same guard as Workday in `openingListed`.
-8. Stopping `web/server.mjs` with SIGTERM leaves its Next process running and holding the
-   port (seen on Linux on 2027-01-02, by killing only the parent). Check it under the Mac's
-   daily restart, then pass the signal on.
+8. When the dashboard cannot start because its port is taken, say so plainly and how to free
+   it. Now only Next's own "EADDRINUSE" text is shown.
 
 ## Optional, needs a free key
 
