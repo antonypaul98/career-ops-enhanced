@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { UserRound } from "lucide-react";
 import { excludedRoles, usesStarterKeywords } from "@/lib/role-keywords.mjs";
 
-type Suggestion = {
+export type Suggestion = {
   status: "ok" | "example" | "none" | "unreadable";
   roles: string[];
   keywords: string[];
@@ -19,19 +19,9 @@ const MISSING: Record<string, string> = {
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 
-/** Offers the roles in the user's profile as keywords. Changes only the open form. */
-export function ProfileKeywords({
-  positive,
-  negative,
-  onUse,
-}: {
-  positive: string[];
-  negative: string[];
-  /** `own` is false when Undo puts the earlier list back. */
-  onUse: (keywords: string[], own: boolean) => void;
-}) {
+/** What the user's profile offers the filter form, or null until it is known. */
+export function useProfileSuggestion(): Suggestion | null {
   const [data, setData] = useState<Suggestion | null>(null);
-  const [previous, setPrevious] = useState<string[] | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -48,6 +38,24 @@ export function ProfileKeywords({
       window.removeEventListener("focus", load);
     };
   }, []);
+
+  return data;
+}
+
+/** Offers the roles in the user's profile as keywords. Changes only the open form. */
+export function ProfileKeywords({
+  data,
+  positive,
+  negative,
+  onUse,
+}: {
+  data: Suggestion | null;
+  positive: string[];
+  negative: string[];
+  /** `own` is false when Undo puts the earlier list back. */
+  onUse: (keywords: string[], own: boolean) => void;
+}) {
+  const [previous, setPrevious] = useState<string[] | null>(null);
 
   if (!data) return null;
   const starter = usesStarterKeywords(positive, data.starter);

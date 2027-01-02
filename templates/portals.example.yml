@@ -544,7 +544,9 @@ title_filter:
     # Remove these if you're targeting other professions - they're tech-stack
     # filters for software engineering roles.
     - ".NET"
-    - "Java "
+    # Whole-word: spaces around an entry are trimmed, so "Java " also rejected
+    # every "JavaScript" title.
+    - "word:Java"
     - "iOS"
     - "Android"
     - "PHP"

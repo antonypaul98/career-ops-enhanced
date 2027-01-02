@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildTitleFilter } from "../../src/lib/title-keywords.mjs";
 import {
-  excludedRoles, matchedKeyword, profileRoleKeywords, roleKeywords, usesStarterKeywords,
+  excludedRoles, matchedKeyword, profileRoleKeywords, roleKeywords, usExclusions, usesStarterKeywords,
 } from "../../src/lib/role-keywords.mjs";
 
 const finds = (role, title) => buildTitleFilter({ positive: roleKeywords(role) })(title);
@@ -72,6 +72,32 @@ test("an excluded word that hides a target role is named", () => {
   assert.deepEqual(excludedRoles(["Java", "word:Intern", "iOS"], ["Internal Tools Engineer", "Java Developer"]), [
     { word: "Java", role: "Java Developer" },
   ]);
+});
+
+test("a US exclude list drops German terms and words that hide the user's roles, and keeps the rest", () => {
+  const before = ["Junior", "word:Intern", "Java", "iOS", "Werkstudent", "duales studium", "Night Shift"];
+  const { keywords, removed, added } = usExclusions(before, ["iOS Engineer"]);
+  assert.deepEqual(removed, ["Java", "iOS", "Werkstudent", "duales studium"]);
+  assert.deepEqual(keywords.slice(0, 4), ["Junior", "word:Intern", "word:Java", "Night Shift"]);
+  const keeps = buildTitleFilter({ negative: keywords });
+  for (const title of ["JavaScript Engineer", "Internal Tools Engineer", "iOS Engineer", "General Applications Engineer"]) {
+    assert.equal(keeps(title), true, title);
+  }
+  for (const title of ["Java Developer", "Software Engineer Co-op", "Join our Talent Community", "General Application", "Summer Internship"]) {
+    assert.equal(keeps(title), false, title);
+  }
+  assert.ok(added.includes("word:Java") && added.includes("word:Co-op"));
+  // Settled: a second pass has nothing left to change.
+  assert.deepEqual(usExclusions(keywords, ["iOS Engineer"]), { keywords, removed: [], added: [] });
+});
+
+test("a US exclude list never hides a role the user wants", () => {
+  const { keywords } = usExclusions(["Java"], ["Java Developer", "Data Science Intern", "Talent Community Manager"]);
+  assert.deepEqual(excludedRoles(keywords, ["Java Developer", "Data Science Intern", "Talent Community Manager"]), []);
+  assert.ok(keywords.includes("Internship"));
+  assert.ok(usExclusions(undefined).keywords.includes("word:Intern"));
+  // "Intern" alone already rejects the longer forms.
+  assert.ok(!usExclusions(["Intern"]).added.some((word) => /intern/i.test(word)));
 });
 
 test("the keyword shown on a result is the one the scanner matched", () => {
