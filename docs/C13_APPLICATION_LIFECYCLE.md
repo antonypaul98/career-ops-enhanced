@@ -67,7 +67,11 @@ are preserved and rejected. A dry run creates no archive or tracker state.
 
 Ordinary upstream manual `set-status` and `outcome` calls retain their interfaces
 for human backfills and corrections. Enhanced automated observations must use
-the evidence flag. After recording a verified outcome event, the existing
+the evidence flag. The dashboard's human path is its status menu (and "Mark
+applied" on the Apply page): choosing Applied asks the candidate for the day they
+sent it and what confirmed it, and records "self-reported" in Notes. That note is
+the candidate's word, not verified evidence. `/api/status` refuses Applied without
+it, and the assistant can only open the role, never record it. After recording a verified outcome event, the existing
 `outcome.mjs` can archive artifacts and verbatim feedback; its journal is not
 submission evidence and must not invent an employer rejection from silence.
 

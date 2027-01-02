@@ -58,6 +58,15 @@ const CALL_SITES = [
     probe: 'run',
   },
   {
+    source: 'web/src/app/api/status/route.ts',
+    script: 'set-status.mjs',
+    // The same route with the user's own "I applied" report, correcting an
+    // earlier one. `fixture` is the fixture row's existing note.
+    args: ['--row', '1', 'Applied', '--source', 'web', '--on', '2026-01-06',
+      '--note', 'Applied 2026-01-06 (self-reported: confirmation page seen)', '--replace-note', 'fixture', '--json'],
+    probe: 'run',
+  },
+  {
     source: 'web/src/app/api/portals/verify/route.ts',
     script: 'verify-portals.mjs',
     args: [],
@@ -124,8 +133,10 @@ export function verifyWebStaticSources({ root = ROOT, reportPass = pass, reportF
   for (const site of CALL_SITES) {
     const src = readFileSync(join(root, site.source), 'utf-8');
     const literals = [...new Set([...src.matchAll(/"(--[a-z][a-z0-9-]*)"/g)].map((m) => m[1]))];
+    // One source may need several probes (the status route has two argv shapes).
+    const probed = CALL_SITES.filter((s) => s.source === site.source).flatMap((s) => s.args);
     for (const flag of literals) {
-      if (!site.args.includes(flag))
+      if (!probed.includes(flag))
         flagDrift.push(`${site.source} passes ${flag}, which no probe above covers`);
     }
   }

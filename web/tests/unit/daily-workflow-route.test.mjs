@@ -421,4 +421,32 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
     assert.equal((await fetch(base + '/api/review-pdf?n=' + reportNum)).status, 200,
       'Restoring the exact verified bytes should restore read-only review');
   });
+
+  // Last on purpose: every check above requires that nothing was recorded.
+  await t.test('the user can record an application they sent themselves, dated and labelled as their own report', async () => {
+    const post = body => fetch(base + '/api/status', { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ n: applicationNum, status: 'Applied', ...body }) });
+    const before = fs.readFileSync(local('data/applications.md'));
+    for (const applied of [true, {}, { on: '2026-11-20' }, { on: '2999-01-01', proof: 'page' }, { on: '2026-11-31', proof: 'page' }]) {
+      const refused = await post({ applied });
+      assert.equal(refused.status, 400, await refused.text());
+    }
+    assert.equal((await post({})).status, 409, 'the bare shortcut stays refused');
+    assert.deepEqual(fs.readFileSync(local('data/applications.md')), before);
+
+    const saved = await post({ applied: { on: '2026-11-20', proof: 'page' } });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    assert.equal((await saved.json()).status, 'Applied');
+    const row = () => fs.readFileSync(local('data/applications.md'), 'utf8').split('\n').find(line => line.includes(metadata.company));
+    assert.match(row(), /\| Applied \|.*Applied 2026-11-20 \(self-reported: confirmation page seen\)/);
+    assert.match(fs.readFileSync(local('data/status-log.tsv'), 'utf8'), /\t2026-11-20\tEvaluated\tApplied\tweb\t/);
+    assert.match(fs.readFileSync(local('data/follow-ups.md'), 'utf8'), new RegExp('next #' + applicationNum + ' 2026-11-27'));
+    const due = (await (await fetch(base + '/api/followups')).json()).entries.find(entry => String(entry.num) === String(applicationNum));
+    assert.equal(due.appliedDate, '2026-11-20');
+
+    const corrected = await post({ applied: { on: '2026-11-18', proof: 'email' } });
+    assert.equal(corrected.status, 200, await corrected.clone().text());
+    assert.match(row(), /Applied 2026-11-18 \(self-reported: confirmation email received\)/);
+    assert.doesNotMatch(row(), /2026-11-20/, 'a correction replaces the earlier report');
+  });
 });

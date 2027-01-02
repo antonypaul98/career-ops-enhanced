@@ -3,6 +3,7 @@
 import { Loader2, Wand2, Asterisk, Paperclip, Sparkles, ArrowUpRight, ShieldCheck, RotateCcw, FileCheck2, AlertTriangle, Terminal, Check, ScanLine, PenLine, CheckCircle2, Info, ExternalLink, MousePointerClick, ArrowLeft, ClipboardCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ApplyIssue, DriveStep } from "@/lib/apply/issue";
+import { AppliedDialog, type AppliedReport } from "@/components/applied-dialog";
 import { useApply } from "@/components/apply/apply-provider";
 import { needsLeaveConfirmation, resolveReturnPath } from "@/lib/apply/exit.mjs";
 import type { ApplyField } from "@/lib/apply/extract";
@@ -252,6 +253,7 @@ function ApplyExitBar() {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [marking, setMarking] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
   // The status write outlives this bar when the user navigates while it is in
   // flight. The write still lands; what must not happen is dragging them back
@@ -285,14 +287,15 @@ function ApplyExitBar() {
     router.refresh();
   }
 
-  async function markApplied() {
+  async function markApplied(applied: AppliedReport) {
+    setAsking(false);
     setMarking(true);
     setError("");
     try {
       const res = await fetch("/api/status", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ n: a.n, status: "Applied" }),
+        body: JSON.stringify({ n: a.n, status: "Applied", applied }),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -346,7 +349,7 @@ function ApplyExitBar() {
         </button>
         {a.n && (
           <button
-            onClick={markApplied}
+            onClick={() => setAsking(true)}
             disabled={marking}
             title={`Set tracker row #${a.n} to Applied and go back`}
             className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-500/20 disabled:opacity-50 dark:text-emerald-400 max-sm:min-h-[44px]"
@@ -357,7 +360,8 @@ function ApplyExitBar() {
         )}
         {a.n && <span className="text-xs text-muted">Click this once you have submitted the real form yourself.</span>}
       </div>
-      {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-red-500">{error}</p>}
+      {asking && <AppliedDialog label={`Application #${a.n}`} onCancel={() => setAsking(false)} onConfirm={(report) => void markApplied(report)} />}
     </div>
   );
 }

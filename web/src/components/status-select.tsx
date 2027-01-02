@@ -6,6 +6,7 @@ import { Check, Pencil, X } from "lucide-react";
 import { CANONICAL_STATES, statusDot } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { saveStatus } from "@/lib/pipeline-status.mjs";
+import { AppliedDialog, type AppliedReport } from "@/components/applied-dialog";
 
 // Status writeback control. Updates the existing tracker row (status cell) via
 // /api/status — never adds rows. Reverts on failure; confirms with the
@@ -28,6 +29,7 @@ function StatusEditor({ n, current, inline = false, applicationLabel, onSaved }:
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
+  const [askingApplied, setAskingApplied] = useState(false);
   const saving = useRef(false);
   const mounted = useRef(false);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -61,18 +63,32 @@ function StatusEditor({ n, current, inline = false, applicationLabel, onSaved }:
     requestAnimationFrame(() => pencil.current?.focus());
   }
 
-  async function onChange(e: React.ChangeEvent<HTMLSelectElement>) {
+  function onChange(e: React.ChangeEvent<HTMLSelectElement>) {
     const next = e.target.value;
+    if (saving.current || next === (inline ? current : status)) return;
+    setError("");
+    // Only the user knows they pressed Submit on the employer's site, so ask
+    // them. The menu keeps showing the saved status until they have answered.
+    if (next === "Applied") setAskingApplied(true);
+    else void save(next);
+  }
+
+  function closeApplied() {
+    setAskingApplied(false);
+    requestAnimationFrame(() => select.current?.focus());
+  }
+
+  async function save(next: string, applied?: AppliedReport) {
     const prev = inline ? current : status;
-    if (saving.current || next === prev) return;
-    const hadFocus = document.activeElement === select.current;
+    // The applied dialog held focus until just now; treat that as this control.
+    const hadFocus = Boolean(applied) || document.activeElement === select.current;
     saving.current = true;
     setStatus(next);
     setBusy(true);
     setSaved(false);
     setError("");
     try {
-      const confirmed = await saveStatus(n, prev, next);
+      const confirmed = await saveStatus(n, prev, next, fetch, applied);
       if (!confirmed) return;
       // A filter may unmount this editor while the write is in flight. Still
       // refresh; the parent's callback captures identity, never row position.
@@ -149,6 +165,16 @@ function StatusEditor({ n, current, inline = false, applicationLabel, onSaved }:
           <label htmlFor={id} className="text-xs text-faint">status</label>
           {control}
         </>
+      )}
+      {askingApplied && (
+        <AppliedDialog
+          label={label}
+          onCancel={closeApplied}
+          onConfirm={(report) => {
+            setAskingApplied(false);
+            void save("Applied", report);
+          }}
+        />
       )}
       {busy && <span role="status" className="text-xs text-faint">saving…</span>}
       {saved && (

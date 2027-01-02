@@ -21,14 +21,15 @@ export function applySavedStatus(rows, saved) {
  * @param {string} current
  * @param {string} next
  * @param {typeof fetch} [request]
+ * @param {{on: string, proof: string}} [applied]  the user's own report, only for Applied
  * @returns {Promise<string | null>}
  */
-export async function saveStatus(n, current, next, request = fetch) {
+export async function saveStatus(n, current, next, request = fetch, applied) {
   if (next === current) return null;
   const response = await request("/api/status", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ n, status: next }),
+    body: JSON.stringify({ n, status: next, ...(applied ? { applied } : {}) }),
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) {

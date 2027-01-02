@@ -108,9 +108,10 @@ export function trackerRowArg(n) {
 }
 
 
-/** Manual dashboard status edits cannot stand in for verified submission evidence. */
+/** A bare status edit cannot stand in for submission evidence. The user's own
+ * dated report is the one alternative the dashboard accepts: applied-report.mjs. */
 export function statusEvidenceError(canonicalStatus) {
   return canonicalStatus === "Applied"
-    ? "Applied requires a verified submission receipt and the reviewed lifecycle workflow. Review the application in Approval Center; this status shortcut cannot record it."
+    ? "Applied requires a verified submission receipt, or your own confirmation that you sent it. Open the role, choose Applied in its status menu, and answer the two questions there."
     : null;
 }
