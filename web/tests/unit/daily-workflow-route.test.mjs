@@ -449,4 +449,36 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
     assert.match(row(), /Applied 2026-11-18 \(self-reported: confirmation email received\)/);
     assert.doesNotMatch(row(), /2026-11-20/, 'a correction replaces the earlier report');
   });
+
+  await t.test('the user can record an application for a job that was never scored', async () => {
+    const url = 'https://jobs.example.org/unscored-1';
+    fs.writeFileSync(local('data/pipeline.md'), '# Pipeline\n\n## Pending\n\n- [ ] ' + url + ' | Unscored Co | Data Engineer\n');
+    const post = body => fetch(base + '/api/applied', { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const job = { company: 'Unscored Co', role: 'Data Engineer', url };
+    const applied = { on: '2026-11-20', proof: 'page' };
+    const before = fs.readFileSync(local('data/applications.md'), 'utf8');
+    for (const body of [{}, { job }, { job, applied: { on: '2999-01-01', proof: 'page' } }, { job: { ...job, company: '' }, applied }]) {
+      assert.equal((await post(body)).status, 400);
+    }
+    assert.equal(fs.readFileSync(local('data/applications.md'), 'utf8'), before, 'a refused request adds no row');
+
+    const saved = await post({ job, applied });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const { n, inboxCleared, linkSaved } = await saved.json();
+    assert.deepEqual([inboxCleared, linkSaved], [true, true]);
+    const tracker = fs.readFileSync(local('data/applications.md'), 'utf8');
+    const rows = tracker.split('\n').filter(line => line.includes('Unscored Co'));
+    assert.equal(rows.length, 1);
+    assert.match(rows[0], /\| Applied \|.*Applied 2026-11-20 \(self-reported: confirmation page seen\)/);
+    assert.match(rows[0], /\| N\/A \|/, 'no score is invented');
+    assert.ok(rows[0].includes(url), 'the link is kept whatever columns the tracker has');
+    assert.match(fs.readFileSync(local('data/follow-ups.md'), 'utf8'), new RegExp('next #' + n + ' 2026-11-27'));
+    assert.match(fs.readFileSync(local('data/pipeline.md'), 'utf8'), /- \[x\] https:\/\/jobs\.example\.org\/unscored-1/);
+
+    const again = await post({ job, applied });
+    assert.equal(again.status, 409);
+    assert.deepEqual((await again.json()).existing, { n, company: 'Unscored Co', role: 'Data Engineer', status: 'Applied' });
+    assert.equal(fs.readFileSync(local('data/applications.md'), 'utf8'), tracker);
+  });
 });

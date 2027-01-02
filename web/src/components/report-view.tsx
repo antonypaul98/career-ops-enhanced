@@ -88,7 +88,8 @@ export function ReportView({
   const line = applyLineLabel(score ?? "");
   const recommended = line === "Recommended";
   const quietApply = applyCtaQuiet({ score, legitimacy: meta?.legitimacy });
-  const applyUrl = httpUrl(url);
+  // A job recorded without a score has no report, only the link in its row.
+  const applyUrl = httpUrl(url) ?? httpUrl(app?.applyLink);
   const pdfReady = (app?.pdf ?? "").includes("✅") || pdfReadyFromIndex;
   const company = app ? companyPresentation(app) : null;
   const companyName = company?.label ?? app?.company ?? meta?.title ?? id;
@@ -263,7 +264,11 @@ export function ReportView({
       ) : (
         <div className="mt-8 flex items-center gap-3 rounded-2xl border border-dashed border-border bg-surface/30 p-5 text-sm text-muted">
           <FileText className="size-5 shrink-0 text-faint" />
-          No report file found for #{id} in <code className="text-foreground">reports/</code>.
+          {app && /^(n\/a|—|-)$/i.test(app.score.trim()) ? (
+            <span>This job was never scored, so it has no report.</span>
+          ) : (
+            <span>No report file found for #{id} in <code className="text-foreground">reports/</code>.</span>
+          )}
         </div>
       )}
     </div>

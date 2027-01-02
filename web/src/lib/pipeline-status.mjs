@@ -41,3 +41,29 @@ export async function saveStatus(n, current, next, request = fetch, applied) {
   }
   return result.status;
 }
+
+/** Record an application for a job that has no tracker row yet.
+ * A 200 alone is not a save: the answer has to name the row.
+ * @param {{company: string, role: string, url: string}} job
+ * @param {{on: string, proof: string}} applied
+ * @param {typeof fetch} [request]
+ * @returns {Promise<{n: string, note: string} | {existing: {n: string, company: string, role: string, status: string}}>}
+ */
+export async function recordApplication(job, applied, request = fetch) {
+  const response = await request("/api/applied", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ job, applied }),
+  });
+  const result = await response.json().catch(() => null);
+  if (response.status === 409 && result?.code === "already-tracked" && result.existing?.n) return { existing: result.existing };
+  if (!response.ok) throw new Error(typeof result?.error === "string" ? result.error : "Could not record this. Please try again.");
+  if (result?.ok !== true || !/^\d+$/.test(String(result.n))) {
+    throw new Error("Could not confirm that this was recorded. Refresh before trying again.");
+  }
+  const missed = [
+    result.inboxCleared === false && "It is still listed in your inbox: skip it there.",
+    result.linkSaved === false && "The job link could not be saved.",
+  ].filter(Boolean);
+  return { n: String(result.n), note: missed.join(" ") };
+}

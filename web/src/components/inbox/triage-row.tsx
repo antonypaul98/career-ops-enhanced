@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertCircle, Bookmark, BookmarkCheck, Loader2, X } from "lucide-react";
+import { AlertCircle, Bookmark, BookmarkCheck, Loader2, Send, X } from "lucide-react";
 import type { InboxJob } from "@/lib/career-ops";
 import type { AtsSource } from "@/lib/explore";
 import { ATS_LABEL } from "@/lib/explore";
@@ -33,6 +33,7 @@ export function TriageRow({
   onToggleSelect,
   onSave,
   onSkip,
+  onApplied,
 }: {
   job: InboxJob;
   source: AtsSource | null;
@@ -43,6 +44,7 @@ export function TriageRow({
   onToggleSelect: () => void;
   onSave: () => void;
   onSkip: () => void;
+  onApplied: () => void;
 }) {
   const ago = agoLabel(age);
   // Failed evaluations are not scores: show the failure link alongside
@@ -69,7 +71,7 @@ export function TriageRow({
       <CompanyLogo name={job.company} size={20} />
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm">
+        <p className="text-sm break-words sm:truncate">
           <span className="font-medium text-foreground">{job.company}</span>
           <span className="text-muted"> · {job.role}</span>
         </p>
@@ -120,6 +122,16 @@ export function TriageRow({
           >
             {shortlisted ? <BookmarkCheck className="size-4" /> : <Bookmark className="size-4" />}
             <span className="max-sm:hidden">{shortlisted ? "Saved" : "Save"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onApplied}
+            title="I already applied — record it"
+            aria-label={`I applied to ${job.company} ${job.role}`}
+            className="inline-flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted transition-colors hover:bg-surface-hover hover:text-brand max-sm:min-h-[44px] max-sm:min-w-[44px]"
+          >
+            <Send className="size-4" />
+            <span className="max-sm:hidden">I applied</span>
           </button>
           <button
             type="button"
