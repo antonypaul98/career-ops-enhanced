@@ -39,5 +39,6 @@ export async function GET() {
   // stay visible until the web graduates to 1.0.
   const channel = m ? m[1].toLowerCase() : web && /^0\./.test(web) ? "alpha" : "stable";
   const version = web ? `web ${web}` : coreVersion;
-  return Response.json({ version, coreVersion, channel, sha: BUILD_SHA });
+  // `pid` lets a second start name the process to stop (src/lib/port-in-use.mjs).
+  return Response.json({ version, coreVersion, channel, sha: BUILD_SHA, pid: process.pid });
 }
