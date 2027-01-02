@@ -141,3 +141,50 @@ test('late source failure preserves a report already committed by another merger
   assert.ok(fs.readFileSync(f.tracker, 'utf8').includes('Synthetic Co'));
   assert.ok(fs.existsSync(f.report), 'another committed tracker row must retain its report');
 });
+
+// Runs the real core merger for persistEvaluation's own merge step.
+const realMerge = f => ({ spawnFn: (bin, _args, options) => spawn(bin, [mergeScript], { ...options, env: f.env }) });
+
+test('the first evaluation on a clean install is in the tracker when it is reported saved', async t => {
+  const f = fixture(t);
+  fs.unlinkSync(f.tracker);
+  await persistEvaluation(f.input, { ...reservation, ...realMerge(f) });
+  assert.match(fs.readFileSync(f.tracker, 'utf8'), /\| Synthetic Co \| Engineer \| 2\.5\/5 \| Evaluated \|/);
+  assert.equal(fs.existsSync(f.addition), false);
+});
+
+test('a leftover from before a CV edit does not block the next evaluation', async t => {
+  const f = fixture(t);
+  await queue(f);
+  f.mutate();
+  const next = { ...f.input, sourceSnapshot: captureEvaluationSources(f.root),
+    payload: { ...payload, company: 'Later Co', postingUrl: 'https://example.com/jobs/2' } };
+  await persistEvaluation(next, { reserveFn: async () => ({ num: '902', release: async () => {} }), ...realMerge(f) });
+  const tracker = fs.readFileSync(f.tracker, 'utf8');
+  assert.ok(tracker.includes('Later Co'));
+  assert.ok(!tracker.includes('Synthetic Co'), 'the stale evaluation must still not merge');
+  assert.ok(fs.existsSync(f.addition), 'it stays pending, where it can be seen');
+  const alone = merge(f);
+  assert.equal(alone.status, 65, alone.stderr);
+});
+
+test('an evaluation held back while another one merges is not reported as saved', async t => {
+  const f = fixture(t);
+  const legacy = path.join(f.root, 'batch/tracker-additions/902-legacy.tsv');
+  await assert.rejects(persistEvaluation(f.input, { ...reservation,
+    spawnFn(bin, _args, options) {
+      fs.writeFileSync(legacy, '902\t2026-11-28\tLegacy Company\tAnalyst\tEvaluated\t3/5\t❌\t—\tSynthetic legacy\n');
+      f.mutate();
+      return spawn(bin, [mergeScript], { ...options, env: f.env });
+    } }), { code: 'EVALUATION_SOURCES_CHANGED' });
+  const tracker = fs.readFileSync(f.tracker, 'utf8');
+  assert.ok(tracker.includes('Legacy Company') && !tracker.includes('Synthetic Co'));
+  for (const file of [f.report, f.addition, f.guard]) assert.equal(fs.existsSync(file), false);
+});
+
+test('a merge that leaves the evaluation pending is not reported as saved', async t => {
+  const f = fixture(t);
+  await assert.rejects(persistEvaluation(f.input, { ...reservation,
+    spawnFn: (bin, _args, options) => spawn(bin, ['-e', ''], { ...options, env: f.env }) }), /tracker was not updated/);
+  assert.ok(fs.existsSync(f.report) && fs.existsSync(f.addition), 'both are kept for a retry');
+});

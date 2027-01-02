@@ -17,12 +17,12 @@
  * Run: node merge-tracker.mjs [--dry-run] [--verify]
  */
 
-import { readFileSync, readdirSync, mkdirSync, renameSync, existsSync, statSync } from 'fs';
+import { readFileSync, readdirSync, mkdirSync, renameSync, existsSync, statSync, lstatSync } from 'fs';
 import { join, basename, dirname, resolve, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { execFileSync } from 'child_process';
 import { normalizeReportLink as normalizeLink } from './tracker-links.mjs';
-import { getCareerOpsRoot } from './path-resolver.mjs';
+import { getCareerOpsRoot, resolveTrackerPathForWrite, canonicalizeTrackerPath } from './path-resolver.mjs';
 import { roleFuzzyMatch } from './role-matcher.mjs';
 import { parsePdfIndex } from './find.mjs';
 import { LEGACY_COLMAP, TSV_REQUIRED_FIELDS, detectColumns, isHeaderRow, resolveScoreStatus, looksLikeTsvHeaderRow, resolveTsvColumns, looksLikeScoreCell, normalizeVia, normalizeTextKey, SEPARATOR_ROW_RE, extractReqNumber } from './tracker-parse.mjs';
@@ -61,7 +61,18 @@ const DATA_ROOT = getCareerOpsRoot();
 // (original). CAREER_OPS_TRACKER overrides the path (used by tests and
 // non-standard layouts). Resolution lives in tracker-utils.mjs so every tracker
 // writer agrees on the same canonical path (and therefore the same lock).
-const APPS_FILE = resolveTrackerPath(DATA_ROOT);
+//
+// With no tracker at all, that reader falls through to the legacy root path, so
+// a first merge aims at the documented write target instead. Its folder is
+// realpathed because the finished file will be: the lock is keyed by this path,
+// and both spellings must name one lock.
+function trackerToMergeInto() {
+  const current = resolveTrackerPath(DATA_ROOT);
+  if (existsSync(current)) return current;
+  const target = resolveTrackerPathForWrite(DATA_ROOT);
+  return join(canonicalizeTrackerPath(dirname(target)), basename(target));
+}
+const APPS_FILE = trackerToMergeInto();
 const TRACKER_DIR = dirname(APPS_FILE);
 // CAREER_OPS_ADDITIONS overrides the additions dir (used by tests, mirrors CAREER_OPS_TRACKER).
 const ADDITIONS_DIR = process.env.CAREER_OPS_ADDITIONS
@@ -120,6 +131,16 @@ const MERGE_HOLD_MS = Number(process.env.CAREER_OPS_MERGE_HOLD_MS) || 0;
 const MERGE_READY_IPC = process.env.CAREER_OPS_MERGE_READY_IPC === '1';
 
 const TRACKER_LOCK_DIR = trackerLockDirFor(APPS_FILE);
+
+// What a first merge starts from: the layout in AGENTS.md (Step 4) plus the
+// trailing URL column, so a new tracker has the exact-posting dedup key and the
+// dashboard's "View posting" link from its first row. Existing trackers keep
+// their own columns.
+const NEW_TRACKER = `# Applications Tracker
+
+| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |
+|---|------|---------|------|-------|--------|-----|--------|-------|-----|
+`;
 
 // The reports/ dir sits at the repo root, which is the tracker's parent in the
 // data/ layout (data/applications.md) and the tracker's own dir at root layout.
@@ -1104,11 +1125,29 @@ function parseTsvContent(content, filename) {
 // ---- Main ----
 
 // Read applications.md
-if (!existsSync(APPS_FILE)) {
-  console.log('No applications.md found. Nothing to merge into.');
-  process.exit(0);
+const TRACKER_MISSING = !existsSync(APPS_FILE);
+if (TRACKER_MISSING) {
+  const migrating = MIGRATE || MIGRATE_VIA || BACKFILL_URLS;
+  const pending = migrating ? [] : readdirSync(ADDITIONS_DIR).filter(f => f.endsWith('.tsv'));
+  if (pending.length === 0) {
+    console.log('No applications.md found. Nothing to merge into.');
+    process.exit(0);
+  }
+  // A link whose target is gone, or a CAREER_OPS_TRACKER folder that is gone, is
+  // a tracker that exists somewhere else right now (an unmounted drive, a moved
+  // folder). Starting an empty one in its place would hide the real one.
+  if (lstatSync(APPS_FILE, { throwIfNoEntry: false }) || !existsSync(TRACKER_DIR)) {
+    console.error(`❌ The tracker ${APPS_FILE} cannot be reached: its folder or the file it links to is missing.`);
+    console.error(`   Nothing was merged. ${pending.length} addition(s) stay in ${ADDITIONS_DIR}. Restore the folder or file, then run node merge-tracker.mjs`);
+    process.exit(1);
+  }
+  // First evaluation on a clean install. Exiting here left the addition pending
+  // for good while every caller reported the evaluation as saved.
+  console.log(`🆕 No tracker yet: ${DRY_RUN ? 'would start' : 'starting'} ${APPS_FILE}`);
 }
-const appContent = readFileSync(APPS_FILE, 'utf-8');
+// Only held in memory here; the write at the end of the merge creates the file,
+// so a dry run or an aborted merge leaves none behind.
+const appContent = TRACKER_MISSING ? NEW_TRACKER : readFileSync(APPS_FILE, 'utf-8');
 // Test-only synchronization hook: the concurrent merge test waits for the
 // first worker to read the tracker while still holding the lock, then starts a
 // second worker to prove the lock prevents the old lost-update race.
@@ -1396,7 +1435,7 @@ if (!existsSync(ADDITIONS_DIR)) {
   process.exit(0);
 }
 
-const tsvFiles = readdirSync(ADDITIONS_DIR).filter(f => f.endsWith('.tsv'));
+let tsvFiles = readdirSync(ADDITIONS_DIR).filter(f => f.endsWith('.tsv'));
 if (tsvFiles.length === 0) {
   console.log('✅ No pending additions to merge.');
   // Nothing to merge, but an existing tracker left unsorted by earlier versions
@@ -1421,19 +1460,32 @@ console.log(`📥 Found ${tsvFiles.length} pending additions`);
 
 // Evaluate source bindings AFTER acquiring the tracker lock. A web worker may
 // have waited here while its candidate facts changed, and another CLI merger
-// can consume its TSV too. Refuse the entire transaction before any tracker write.
-let checkEvaluationSources;
+// can consume its TSV too. An addition whose sources changed is never merged: it
+// stays pending and is named. It must not take the others down with it, though.
+// Refusing them all meant one leftover from before a CV edit or an update blocked
+// every later evaluation for good. With nothing else to merge, the run fails.
 function refuseChangedEvaluationSources() {
   console.error(`${EVALUATION_SOURCE_ERROR}: Evaluation source evidence changed or is unreadable; run the evaluation again.`);
   trackerLock.release();
   process.exit(65);
 }
-try {
-  checkEvaluationSources = await loadEvaluationSourceGuards(DATA_ROOT, ADDITIONS_DIR, tsvFiles);
-  checkEvaluationSources();
-} catch {
-  refuseChangedEvaluationSources();
+const sourceChecks = [];
+const heldBack = [];
+for (const file of tsvFiles) {
+  try {
+    const check = await loadEvaluationSourceGuards(DATA_ROOT, ADDITIONS_DIR, [file]);
+    check();
+    sourceChecks.push(check);
+  } catch {
+    heldBack.push(file);
+  }
 }
+if (heldBack.length === tsvFiles.length) refuseChangedEvaluationSources();
+if (heldBack.length > 0) {
+  console.error(`⚠️  Held back, NOT merged: ${heldBack.join(', ')}. Your CV, profile or scoring rules changed after the evaluation, so run it again for that job.`);
+  tsvFiles = tsvFiles.filter(f => !heldBack.includes(f));
+}
+const checkEvaluationSources = () => { for (const check of sourceChecks) check(); };
 
 // Warn once per run, not per row.
 let warnedNoUrlCol = false;

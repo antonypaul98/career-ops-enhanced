@@ -27,6 +27,17 @@ Every commit of these is on main, so they can be closed without losing work:
 #74, #76, #77. The controls from #62 reached main through #64.
 #30, #46 and #55 are planning documents that are not on main.
 
+## The first score on a clean install
+
+- With no `data/applications.md`, the first score was reported as saved but reached no tracker:
+  `merge-tracker.mjs` found no file and stopped. It now starts one, with a URL column. Scores
+  left waiting by this are added at the next score or merge. A tracker whose folder or link
+  target is missing is reported, never replaced by an empty one.
+- A waiting score whose CV, profile or scoring rules changed since is still never merged, but
+  no longer blocks every later score. It stays in `batch/tracker-additions/` and is named.
+- The dashboard says "saved" only when the score has left that folder.
+- Checked through the production dashboard with a stand-in AI tool and synthetic data, on Linux.
+
 ## Scheduled scan coverage
 
 - Each saved scan now continues through every company directory and wraps around,
@@ -335,13 +346,6 @@ Every commit of these is on main, so they can be closed without losing work:
   (`lsof`) and Windows commands it prints were not tried.
 - Not covered: a launcher killed with SIGKILL, and Windows.
 
-## Version label
-
-- The version and commit in the corner label and in bug reports are now fixed when the
-  app is built. Before, they were read from the checkout on every request, so after an
-  update without a rebuild they named code that was not running.
-- `coreVersion` is still read live, because the core scripts run from the checkout.
-
 ## Next
 
 1. From a machine that can reach it, read `https://www.amazon.jobs/robots.txt`. If it allows
@@ -369,7 +373,13 @@ Every commit of these is on main, so they can be closed without losing work:
    found", treat that as closed too, under the same guard as Workday in `openingListed`.
 9. Let the user record an application for an inbox job that was never scored, or for a job
    found elsewhere (a tracker row through `merge-tracker.mjs`, score "N/A").
+   Do this next: it can reserve a number, merge one row from its own temporary additions
+   folder (`CAREER_OPS_ADDITIONS`), then use the same `set-status.mjs` call as `/api/status`.
+   Run the merge with `--dry-run` first: a similar title at the same employer counts as a
+   duplicate, and the user should be shown that row instead.
 10. Let the user store an answer-by date for an offer, and show it on Today.
+11. Saving a score looks for the core scripts in the data folder (`evaluation-persist.mjs`), so it
+    probably fails when `CAREER_OPS_ROOT` points at a folder with data only. Read, not reproduced.
 
 ## Optional, needs a free key
 
