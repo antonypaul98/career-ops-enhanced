@@ -305,6 +305,7 @@ for (const cliId of ['claude', 'antigravity']) test(cliId + ': daily evaluation 
     assert.ok(updated, reevaluated.raw + '\n' + logs);
     if (cliId === 'antigravity') assert.equal(launches().at(-1).includesNewConfirmedExperience, true,
       'Newly confirmed evidence must reach the isolated evaluator prompt');
+    assert.equal(launches().at(-1).namesTargetRoles, true, 'Scoring must be told the target roles saved in the profile');
     assert.equal(updated.reportNum, '002');
     reportNum = updated.reportNum;
     assert.deepEqual(updated, { score: metadata.score, note: metadata.note, reportNum });

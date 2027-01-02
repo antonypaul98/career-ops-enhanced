@@ -35,12 +35,17 @@ export function ProfileKeywords({
 
   useEffect(() => {
     let live = true;
-    fetch("/api/profile/keywords", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((body) => live && body && setData(body as Suggestion))
-      .catch(() => {});
+    const load = () =>
+      fetch("/api/profile/keywords", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((body) => live && body && setData(body as Suggestion))
+        .catch(() => {});
+    load();
+    // Roles may have just been added in the tab the link below opens.
+    window.addEventListener("focus", load);
     return () => {
       live = false;
+      window.removeEventListener("focus", load);
     };
   }, []);
 
@@ -95,7 +100,15 @@ export function ProfileKeywords({
       {!ready && (starter || positive.length === 0) && (
         <p>
           {MISSING[data.status] ?? MISSING.none}
-          {data.status !== "unreadable" && " Tell the assistant which roles you want, or add them under target_roles in config/profile.yml."}
+          {data.status !== "unreadable" && (
+            <>
+              {" "}
+              <a href="/config#your-details" target="_blank" className="font-medium text-brand underline underline-offset-2">
+                Add your target roles
+              </a>{" "}
+              (opens in a new tab), then come back here to use them as keywords.
+            </>
+          )}
         </p>
       )}
       {hidden.map(({ word, role }) => (

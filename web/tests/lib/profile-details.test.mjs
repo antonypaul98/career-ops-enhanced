@@ -8,7 +8,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { register } from "node:module";
 import * as yaml from "js-yaml";
-import { applyDetails, detailsError, readDetails } from "../../src/lib/profile-details.mjs";
+import { applyDetails, describedRoles, detailsError, readDetails } from "../../src/lib/profile-details.mjs";
+import { profileRoleKeywords } from "../../src/lib/role-keywords.mjs";
 
 const webSrc = fileURLToPath(new URL("../../src/", import.meta.url));
 const loader = `
@@ -139,4 +140,31 @@ test("every evaluation mode that reads work authorization knows about later spon
   for (const file of ["modes/oferta.md", "modes/es/oferta.md", "modes/ru/oferta.md", "batch/batch-prompt.md"]) {
     assert.match(readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8"), /`location\.sponsorship_later_in`/, file);
   }
+});
+
+test("target roles are saved one per line, and a scan offers them as keywords", async () => {
+  await withProfile(SOURCE, async ({ read }) => {
+    assert.equal((await (await GET()).json()).details.roles, "Data Engineer");
+    const response = await post({ roles: " Data Engineer \r\n\nAnalytics Engineer\ndata engineer" });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).details.roles, "Data Engineer\nAnalytics Engineer");
+    assert.deepEqual(read(), { ...yaml.load(SOURCE), target_roles: { primary: ["Data Engineer", "Analytics Engineer"] } });
+    assert.deepEqual(profileRoleKeywords(read(), {}).roles, ["Data Engineer", "Analytics Engineer"]);
+  });
+});
+
+test("roles keep what else the profile says about them, in any layout", () => {
+  const archetypes = [{ name: "Data Engineer", fit: "primary" }, { name: "Platform Engineer", fit: "adjacent" }];
+  const profile = { target_roles: { primary: ["Data Engineer"], archetypes } };
+  assert.deepEqual(describedRoles(profile), ["Platform Engineer"]);
+  assert.deepEqual(applyDetails(profile, { roles: "ML Engineer" }).target_roles, { primary: ["ML Engineer"], archetypes });
+  assert.deepEqual(applyDetails(profile, { roles: "" }).target_roles, { archetypes });
+  assert.deepEqual(applyDetails(profile, { phone: "555 010 0199" }).target_roles, profile.target_roles);
+  assert.equal(readDetails({ target_roles: { primary: "Data Engineer" } }).roles, "Data Engineer");
+  assert.equal(readDetails({ target_roles: ["Data Engineer", "ML Engineer"] }).roles, "Data Engineer\nML Engineer");
+  for (const bad of [null, [], { target_roles: null }, { target_roles: { archetypes: "x" } }]) assert.deepEqual(describedRoles(bad), []);
+  for (const bad of [["Data Engineer"], "-", "x".repeat(101), "a\tb", Array.from({ length: 21 }, (_, i) => `Role ${i}`).join("\n")]) {
+    assert.ok(detailsError({ roles: bad }), String(bad).slice(0, 40));
+  }
+  assert.equal(detailsError({ roles: "" }), null);
 });

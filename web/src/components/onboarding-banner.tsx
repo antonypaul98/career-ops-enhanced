@@ -74,6 +74,15 @@ export function OnboardingBanner() {
           <Settings className="size-4" /> Connect your AI CLI to get started
         </Link>
       )}
+      {d.missing.includes("config/profile.yml") && (
+        <p className="mt-3 text-sm text-muted">
+          No AI tool needed for your profile:{" "}
+          <Link href="/config#your-details" className="font-medium text-brand underline underline-offset-2">
+            fill in your details and target roles
+          </Link>
+          .
+        </p>
+      )}
     </div>
   );
 }

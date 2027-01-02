@@ -62,12 +62,14 @@ if (agy && process.argv.includes('--help')) {
   process.exit(0);
 }
 let includesNewConfirmedExperience = false;
+let namesTargetRoles = process.argv.some(arg => arg.includes('["Python Data Engineer"]'));
 if (agy) {
   if (process.argv.includes('-p') || process.argv[2] !== '--input-format' || process.argv[3] !== 'stream-json') process.exit(97);
   let input = ''; for await (const chunk of process.stdin) input += chunk;
   const messages = input.trim().split('\n');
   if (messages.length !== 1 || JSON.parse(messages[0]).event !== 'user' || !JSON.parse(messages[0]).message.content.includes('context-only')) process.exit(96);
   includesNewConfirmedExperience = JSON.parse(messages[0]).message.content.includes('Maintained scheduled Python data pipelines.');
+  namesTargetRoles = JSON.parse(messages[0]).message.content.includes('["Python Data Engineer"]');
   const settings = JSON.parse(process.argv[process.argv.indexOf('--settings') + 1]);
   if (settings.useG1Credits !== false || settings.toolPermission !== 'request-review'
     || settings.permissions.allow.length || !settings.permissions.deny.includes('read_url(*)')
@@ -83,7 +85,7 @@ if (agy) {
   process.chdir(fixtureRoot);
 }
 const behavior = fs.readFileSync('behavior', 'utf8').trim();
-fs.appendFileSync('launches.jsonl', JSON.stringify({pid: process.pid, behavior, includesNewConfirmedExperience}) + '\n');
+fs.appendFileSync('launches.jsonl', JSON.stringify({pid: process.pid, behavior, includesNewConfirmedExperience, namesTargetRoles}) + '\n');
 let fullResponse = '';
 const emit = text => {
   fullResponse += text;
@@ -151,6 +153,7 @@ export function dailyWorkflowFixture(cliId = 'claude') {
     for (const name of ['reports', 'batch', 'documents', 'interview-prep', 'writing-samples', 'bin', 'home']) {
       fs.mkdirSync(path.join(f.root, name), { recursive: true });
     }
+    fs.appendFileSync(path.join(f.root, 'config/profile.yml'), 'target_roles:\n  primary: [Python Data Engineer]\n');
     fs.writeFileSync(path.join(f.root, 'modes/_profile.md'), '# Fictional test profile\nTarget: synthetic Python data roles.\n');
     fs.writeFileSync(path.join(f.root, 'modes/_custom.md'), '# Fictional test rules\nNever submit an application.\n');
     fs.writeFileSync(path.join(f.root, 'portals.yml'), 'portals: []\n');

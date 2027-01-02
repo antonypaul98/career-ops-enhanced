@@ -1,7 +1,10 @@
 // The personal details a user can fill in on the Config page, and where each one
 // lives in config/profile.yml. Pure: the route reads and writes the file.
 
-/** @typedef {"name"|"email"|"phone"|"location"|"linkedin"|"github"|"website"|"usWork"|"visaNote"} DetailKey */
+import { cleanChips } from "./clean-chips.mjs";
+
+/** `roles` is one target role per line.
+ * @typedef {"name"|"email"|"phone"|"location"|"linkedin"|"github"|"website"|"roles"|"usWork"|"visaNote"} DetailKey */
 /** @typedef {Record<DetailKey, string>} Details */
 
 /** @type {Partial<Record<DetailKey, [string, string]>>} */
@@ -21,6 +24,7 @@ const FLAT = { name: "name", email: "email", phone: "phone", location: "location
 const LABELS = { name: "Name", email: "Email", phone: "Phone", location: "Location", linkedin: "LinkedIn", github: "GitHub", website: "Website", visaNote: "Visa or permit" };
 const US_WORK = ["", "yes", "later", "no"];
 const US = "United States";
+const MAX_ROLES = 20;
 
 const isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const text = (v) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
@@ -31,6 +35,20 @@ const flat = (doc, key) => {
 const places = (v) => (Array.isArray(v) ? v : typeof v === "string" && v.trim() ? [v] : []);
 const isUS = (v) => typeof v === "string" && /^(?:the )?(?:us|usa|united states(?: of america)?)$/i.test(v.replace(/\./g, "").trim());
 
+const roleLines = (value) => cleanChips(value.split(/\r?\n/));
+// Written by hand, the roles may also be one name, or a list right under target_roles.
+const targetRoles = (doc) => {
+  const primary = isMap(doc.target_roles) ? doc.target_roles.primary : doc.target_roles;
+  return cleanChips(places(primary).map(text));
+};
+
+/** Kinds of role described in more detail in the file, which the form does not edit. */
+export function describedRoles(profile) {
+  const list = isMap(profile) ? profile.target_roles?.archetypes : null;
+  const shown = new Set(isMap(profile) ? targetRoles(profile).map((role) => role.toLowerCase()) : []);
+  return cleanChips(Array.isArray(list) ? list.map((entry) => text(entry?.name)) : []).filter((name) => !shown.has(name.toLowerCase()));
+}
+
 /**
  * What the profile says now; "" for anything it does not say.
  * @param {unknown} profile parsed config/profile.yml
@@ -40,6 +58,7 @@ export function readDetails(profile) {
   const doc = isMap(profile) ? profile : {};
   const out = {};
   for (const [key, [section, field]] of Object.entries(TEXT)) out[key] = flat(doc, key) || text(doc[section]?.[field]);
+  out.roles = targetRoles(doc).join("\n");
   const where = isMap(doc.location) ? doc.location : {};
   const authorized = places(where.authorized_in).some(isUS);
   if (authorized) out.usWork = places(where.sponsorship_later_in).some(isUS) ? "later" : "yes";
@@ -59,6 +78,14 @@ export function detailsError(changes) {
     const value = changes[key];
     if (key === "usWork") {
       if (!US_WORK.includes(value)) return "Choose one of the listed answers for work in the United States.";
+      continue;
+    }
+    if (key === "roles") {
+      if (typeof value !== "string") return "Target roles must be text, one role per line.";
+      const roles = roleLines(value);
+      if (value.trim() && !roles.length) return "Target roles should be job titles, one per line.";
+      if (roles.length > MAX_ROLES) return `List at most ${MAX_ROLES} target roles.`;
+      if (roles.some((role) => role.length > 100 || /\p{Cc}/u.test(role))) return "Each target role must be a job title of at most 100 characters, on its own line.";
       continue;
     }
     if (!Object.hasOwn(TEXT, key)) return `Unknown detail: ${key.slice(0, 40)}.`;
@@ -120,6 +147,7 @@ export function applyDetails(profile, changes) {
       set(section, { [field]: value });
     }
   }
+  if (typeof changes.roles === "string") set("target_roles", { primary: roleLines(changes.roles) });
   if (changes.usWork !== undefined) {
     makeRoom(out);
     const where = isMap(out.location) ? out.location : {};

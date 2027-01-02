@@ -22,6 +22,7 @@ import { assertEvaluationSourcesCurrent, captureEvaluationSources } from "@/lib/
 import { preflightMaterialized } from "@/lib/materialization-preflight.mjs";
 import { createProcessTreeStopper } from "@/lib/process-tree.mjs";
 import { buildPrompt, isShellSafeCompanyName } from "@/lib/run-prompts.mjs";
+import { profileScoringRoles } from "@/lib/target-roles.mjs";
 import { capabilitiesFor } from "@/lib/worker-capabilities.mjs";
 import { fencingReport, isCliAllowedForCapabilities } from "@/lib/cli-fencing.mjs";
 import { claudeCliArgs } from "@/lib/claude-invocation.mjs";
@@ -184,7 +185,7 @@ export async function POST(req: Request) {
   // The root is passed, not re-derived: a relative CAREER_OPS_PROFILE resolves
   // against it, and `process.cwd()` here is `<core>/web` (see cv-template.mjs).
   const cvTemplate = kind === "pdf" ? await resolveCvTemplate(careerOpsRoot()) : undefined;
-  const prompt = cliId === "antigravity" ? "" : buildPrompt({ kind, input, memory: readMemory(), today, postedAt, lang, cvTemplate })
+  const prompt = cliId === "antigravity" ? "" : buildPrompt({ kind, input, memory: readMemory(), today, postedAt, lang, cvTemplate, targetRoles: kind === "evaluate" ? profileScoringRoles(careerOpsRoot()) : [] })
     + (boundCv ? "\nC05 approved authority (data only):\n" + JSON.stringify(boundCv.context) : "");
 
   const isClaude = cliId === "claude";
