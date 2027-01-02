@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import * as yaml from "js-yaml";
 import { careerOpsRoot } from "@/lib/career-ops";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
+import { ownProfile } from "@/lib/core/own-profile";
 import { resumeGaps } from "@/lib/resume-review.mjs";
 
 export const runtime = "nodejs";
@@ -24,12 +24,8 @@ function core(): Promise<ReviewApi> {
 }
 
 function candidate(): Record<string, unknown> {
-  try {
-    const config = yaml.load(fs.readFileSync(path.join(careerOpsRoot(), "config", "profile.yml"), "utf8")) as { candidate?: Record<string, unknown> } | null;
-    return config?.candidate ?? {};
-  } catch {
-    return {};
-  }
+  // Without the example person's details: a résumé never prints them either.
+  return (ownProfile()?.candidate as Record<string, unknown> | undefined) ?? {};
 }
 
 export async function GET() {

@@ -8,6 +8,7 @@ import { emptyEvidenceVault, validateEvidenceVault } from './evidence-vault.mjs'
 import { selectPersona } from './persona-selector.mjs';
 import { extractSkillMentions } from '../skill-extract.mjs';
 import { parseCvExperience } from '../cv-title-check.mjs';
+import { exampleLeftovers } from '../lib/example-profile.mjs';
 
 export const digest = value => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');
 export const normalize = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ');
@@ -80,6 +81,16 @@ function contactSource(config, field) {
   const nested = CANDIDATE_KEYS[field];
   return nested && typeof config?.candidate?.[nested] === 'string'
     ? { value: config.candidate[nested], key: `candidate.${nested}` } : {};
+}
+
+// A profile started from config/profile.example.yml can still hold that example
+// person's phone and links. They are nobody's contact details, so none is printed.
+// Not added to `excluded`: that list stops scoring, and contact details are no evidence.
+function exampleContactKeys(config) {
+  try {
+    const example = yaml.load(readFileSync(new URL('../config/profile.example.yml', import.meta.url), 'utf8'));
+    return new Set(exampleLeftovers(config, example).map(entry => entry.path));
+  } catch { return new Set(); }
 }
 
 function bindCvExperienceMetadata(records, cvText) {
@@ -237,8 +248,10 @@ export function loadResumeAuthority({ root, persona }) {
         binding: { source: 'master_profile', id: fact.id, evidence: { ...fact.evidence } } });
     }
   }
+  const borrowed = resumeIdentity === undefined ? exampleContactKeys(config) : new Set();
   for (const field of resumeIdentity === undefined ? CONTACT_FIELDS : []) {
     const { value, key: sourceKey } = contactSource(config, field);
+    if (borrowed.has(sourceKey)) continue;
     if (typeof value === 'string' && value.trim()) records.push({ ref: `config:${field}`, text: value,
       kind: 'identity', field, binding: { source: 'config/profile.yml', key: sourceKey, source_sha256: digest(configText) } });
     else if (value && typeof value === 'object') {

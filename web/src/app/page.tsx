@@ -2,6 +2,7 @@ import { readApplications, readInbox, doctorState } from "@/lib/career-ops";
 import { todaySnapshot } from "@/lib/home/today-snapshot.mjs";
 import { scoreNum } from "@/lib/format";
 import { OnboardingBanner } from "@/components/onboarding-banner";
+import { ExampleProfileNotice } from "@/components/example-profile-notice";
 import { FirstRunHome } from "@/components/home/first-run-home";
 import { TodayDashboard } from "@/components/home/today-dashboard";
 
@@ -20,7 +21,11 @@ export default function Home() {
   // portals-missing user is nudged rather than told "all caught up".
   return (
     <>
-      {onboardingNeeded && <OnboardingBanner />}
+      {/* The same column as the dashboard below, which brings its own padding. */}
+      <div className="mx-auto max-w-5xl px-6 [&>*]:mt-6 [&>*]:mb-0">
+        {onboardingNeeded && <OnboardingBanner />}
+        <ExampleProfileNotice />
+      </div>
       <TodayDashboard applications={applications} inbox={inbox} inBetween={phase === "in-between"} />
     </>
   );

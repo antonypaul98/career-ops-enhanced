@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import * as yaml from "js-yaml";
 import { careerOpsRoot } from "@/lib/career-ops";
 import { DEFAULT_FILTERS, cleanChips, type ExploreFilters } from "@/lib/explore";
+import { ownProfile } from "@/lib/core/own-profile";
 import { profileTargetKeywords } from "@/lib/profile-keywords.mjs";
 
 /**
@@ -86,7 +87,7 @@ export function seedExploreFilters(): { filters: ExploreFilters; seededFrom: str
     // core on BOTH fields — `primary` read as a string when it is a list,
     // `archetypes` spread raw when its entries are objects — so this fallback
     // returned nothing for every profile.yml the app itself writes.
-    const fromRoles = listFrom(profileTargetKeywords(loadYaml("config/profile.yml")));
+    const fromRoles = listFrom(profileTargetKeywords(ownProfile()));
     if (fromRoles.length) {
       filters.positive = fromRoles;
       seededFrom.push("profile.yml");

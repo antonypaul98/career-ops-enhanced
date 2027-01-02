@@ -5,15 +5,17 @@ import * as yaml from "js-yaml";
 import { careerOpsRoot } from "@/lib/career-ops";
 import { atomicWriteWithBackup } from "@/lib/core/safe-write";
 import { isMapping } from "@/lib/portals-config.mjs";
+import { starterProfile } from "@/lib/example-profile.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // Merge-safe writer for config/profile.yml (a USER-LAYER file — DATA_CONTRACT:
 // never clobber the user's archetypes/narrative/proof-points). On first create we
-// seed from config/profile.example.yml; on an existing file we deep-merge ONLY the
-// proposed keys, write atomically (temp + rename), and only ever via the confirm-
-// gated setProfile action. The web orchestrates the real file — no parallel store.
+// take only the app settings from config/profile.example.yml, never its example
+// person (whose phone, pay and visa status would become the user's); on an
+// existing file we deep-merge ONLY the proposed keys, write atomically (temp +
+// rename), and only ever via the confirm-gated setProfile action. The web orchestrates the real file — no parallel store.
 
 type ProfilePatch = {
   name?: string;
@@ -78,7 +80,7 @@ export async function POST(req: Request) {
   // malformed" (NEVER overwrite — that would silently destroy the user's data).
   if (!fs.existsSync(file)) {
     try {
-      base = (yaml.load(fs.readFileSync(path.join(root, "config", "profile.example.yml"), "utf8")) as Record<string, unknown>) || {};
+      base = starterProfile(yaml.load(fs.readFileSync(path.join(root, "config", "profile.example.yml"), "utf8")));
       seeded = Object.keys(base).length > 0;
     } catch {
       base = {};
