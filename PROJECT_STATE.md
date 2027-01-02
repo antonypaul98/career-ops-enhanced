@@ -51,6 +51,11 @@ Every commit of these is on main, so they can be closed without losing work:
 - Archetypes left over from the example profile are ignored here, by the title-fit chip and by
   the Explore fallback for an empty `portals.yml`.
 - The form names an excluded word that hides a target role ("Java" and "Java Developer").
+- Exclude has the same kind of button. On a list with German terms or words that hide a target
+  role it takes those out and adds US student and "talent community" terms; on an empty list it
+  offers a US start. It lists every change first and has Undo. The user's other words stay.
+- The starter list's "Java " also rejected every "JavaScript" title, because spaces are trimmed.
+  New installs get `word:Java`; an existing `portals.yml` or saved scan changes only by that button.
 - `web/src/lib/title-keywords.mjs` is a byte-for-byte copy of the scanner's matcher.
 - Checked in a real browser with a synthetic profile. Not tried on the Mac's saved scan.
 
@@ -331,8 +336,7 @@ Every commit of these is on main, so they can be closed without losing work:
 4. After a first scheduled scan on the Mac, open Portals, see which well-known employers
    did not answer and fix or drop those rows. Then add the ones listed as left out.
 5. Confirm the list above on the Mac.
-6. Offer a US starting list for Exclude, which still holds German student terms, and ignore
-   the example archetypes in `providers/_profile-keywords.mjs`.
+6. Ignore the example archetypes in `providers/_profile-keywords.mjs`.
 7. Apply the same target-role rule to command-line and batch scoring (Step 0 in `modes/oferta.md`,
    its translations and `batch/batch-prompt.md`).
 8. Open one closed SmartRecruiters job's public record

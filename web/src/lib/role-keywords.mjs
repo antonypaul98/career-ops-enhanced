@@ -130,6 +130,44 @@ export function excludedRoles(negative, roles) {
   });
 }
 
+// From the starter list, for searches in Germany. tests/us-exclusions.test.mjs
+// checks them against that block of templates/portals.example.yml.
+const GERMAN = new Set([
+  "werkstudent", "praktikant", "praktikum", "masterarbeit", "bachelorarbeit", "abschlussarbeit",
+  "premaster", "duales studium", "ausbildung", "kundenbetreuung",
+]);
+// Student posts, and "join our talent pool" pages that are not an opening.
+const US_START = [
+  "word:Intern", "word:Interns", "Internship", "word:Co-op", "Apprenticeship",
+  "Talent Community", "Talent Network", "Talent Pool", "word:General Application", "Future Opportunities",
+];
+
+/**
+ * An Exclude list for a US search: without the German terms and without words that
+ * hide one of the user's own roles, plus the US starting words the list lacks.
+ * Every other word stays. Nothing is written; the form shows both lists of changes.
+ *
+ * @returns {{keywords: string[], removed: string[], added: string[]}}
+ */
+export function usExclusions(negative, roles = []) {
+  const current = cleanChips(negative);
+  const keepsRoles = (word) => !excludedRoles([word], roles).length;
+  const kept = cleanChips(current
+    .filter((word) => !GERMAN.has(word.toLowerCase()))
+    // A bare "Java" also rejects every "JavaScript" title.
+    .map((word) => (/^java$/i.test(word) ? "word:Java" : word))
+    .filter(keepsRoles));
+  const passes = buildTitleFilter({ negative: kept });
+  const added = US_START.filter((word) => passes(word.replace(/^word:/, "")) && keepsRoles(word));
+  const keywords = [...kept, ...added];
+  const has = (list, word) => list.some((other) => other.toLowerCase() === word.toLowerCase());
+  return {
+    keywords,
+    removed: current.filter((word) => !has(keywords, word)),
+    added: keywords.filter((word) => !has(current, word)),
+  };
+}
+
 /** The first keyword that matches a title, by the scanner's own rule. */
 export function matchedKeyword(title, positive) {
   return positive.find((keyword) => text(keyword) && buildTitleFilter({ positive: [keyword] })(title));

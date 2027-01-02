@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { X, Ban, Clock, MapPin, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { ProfileKeywords } from "./profile-keywords";
+import { ProfileKeywords, useProfileSuggestion } from "./profile-keywords";
+import { UsExclusions } from "./us-exclusions";
 import { ATS_LABEL, ATS_SOURCES, cleanChips, type AtsSource, type ExploreFilters, type EmploymentKind } from "@/lib/explore";
 
 const RECENCY = [
@@ -113,6 +114,7 @@ export function FilterBuilder({
 }) {
   const [advanced, setAdvanced] = useState(false);
   const [fromProfile, setFromProfile] = useState(false);
+  const suggestion = useProfileSuggestion();
   const set = (patch: Partial<ExploreFilters>) => onChange({ ...filters, ...patch });
   const toggleEmployment = (kind: EmploymentKind) => {
     const kinds = filters.employmentTypes;
@@ -134,12 +136,13 @@ export function FilterBuilder({
         {!fromProfile && seededFrom.length > 0 && filters.positive.length > 0 && (
           <p className="mt-1 text-[11px] text-faint">Seeded from your {seededFrom.join(" + ")} — edit freely.</p>
         )}
-        <ProfileKeywords positive={filters.positive} negative={filters.negative} onUse={(v, own) => { setFromProfile(own); set({ positive: v }); }} />
+        <ProfileKeywords data={suggestion} positive={filters.positive} negative={filters.negative} onUse={(v, own) => { setFromProfile(own); set({ positive: v }); }} />
       </div>
 
       <div>
         <Label>Exclude</Label>
         <KeywordField values={filters.negative} tone="exc" placeholder="manager, sales, contract…" onChange={(v) => set({ negative: v })} />
+        <UsExclusions data={suggestion} negative={filters.negative} onUse={(v) => set({ negative: v })} />
       </div>
 
       <div>
