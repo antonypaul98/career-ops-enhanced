@@ -38,7 +38,6 @@ Every commit of these is on main, so they can be closed without losing work:
 - A scheduled scan of `portals.yml` that could read none of its employers, or had none
   to read, is now reported as failed. Before, an outage showed as "0 matching roles".
   When only some fail, the message counts them and names up to five.
-- Explore does not rotate: it already samples companies at random.
 - Tested with synthetic directories only. Live boards and the Mac are unverified.
 
 ## Keywords from the user's own roles
@@ -52,8 +51,7 @@ Every commit of these is on main, so they can be closed without losing work:
 - Archetypes left over from the example profile are ignored here, by the title-fit chip and by
   the Explore fallback for an empty `portals.yml`.
 - The form names an excluded word that hides a target role ("Java" and "Java Developer").
-- `web/src/lib/title-keywords.mjs` is a byte-for-byte copy of the scanner's matcher, and the
-  "matched" word on a result now follows it.
+- `web/src/lib/title-keywords.mjs` is a byte-for-byte copy of the scanner's matcher.
 - Checked in a real browser with a synthetic profile. Not tried on the Mac's saved scan.
 
 ## The example person in the user's profile
@@ -75,12 +73,24 @@ Every commit of these is on main, so they can be closed without losing work:
 - Config has a form for name, email, phone, location, links and US work authorization, which
   before needed hand-editing `config/profile.yml`. Only edited fields are written, after a
   backup; a file that cannot be read is never overwritten. Rule: `web/src/lib/profile-details.mjs`.
+- The form also takes target roles, one per line (`target_roles.primary`; `archetypes` are
+  shown but not edited). Explore links to it when a profile has none. Setup on Today links to it too.
 - New optional key `location.sponsorship_later_in`: countries where the user can start now but
   needs sponsorship later. Before, a US entry in `authorized_in` made scoring treat a "no
   sponsorship" posting as no problem for them. The rule is in the English, Spanish and Russian
   evaluation modes and the batch prompt. The wording was not tried with a live AI scoring run.
 - Checked in a real browser with a synthetic profile, not on the Mac. The saved-scan
   sponsorship filter is separate and is not changed by this answer.
+
+## Scores use the user's own target roles
+
+- Scoring reads the "Your Target Roles" table in `modes/_profile.md`, which ships with the
+  template author's AI roles, so other people's jobs were judged against those. When that table
+  is missing or still the shipped one, a dashboard score now uses the roles in
+  `config/profile.yml`. A table the user wrote always wins. Rule: `web/src/lib/target-roles.mjs`.
+- Tested with stand-in AI tools that record what they are told. No live AI scoring run was made.
+- Not covered: scores started from the command line or in a batch, scores saved earlier, and the
+  shipped framing notes further down that file.
 
 ## Well-known US employers
 
@@ -323,7 +333,9 @@ Every commit of these is on main, so they can be closed without losing work:
 5. Confirm the list above on the Mac.
 6. Offer a US starting list for Exclude, which still holds German student terms, and ignore
    the example archetypes in `providers/_profile-keywords.mjs`.
-7. Open one closed SmartRecruiters job's public record
+7. Apply the same target-role rule to command-line and batch scoring (Step 0 in `modes/oferta.md`,
+   its translations and `batch/batch-prompt.md`).
+8. Open one closed SmartRecruiters job's public record
    (`api.smartrecruiters.com/v1/companies/<company>/postings/<id>`). If it answers "not
    found", treat that as closed too, under the same guard as Workday in `openingListed`.
 

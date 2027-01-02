@@ -10,6 +10,7 @@
  */
 import { BOUND_CV_INSTRUCTION } from "./bound-cv.mjs";
 import { EVALUATION_ENVELOPE_INSTRUCTION } from "./evaluation-envelope.mjs";
+import { targetRolesInstruction } from "./target-roles.mjs";
 
 /**
  * Is this company name safe to interpolate into a shell command inside a prompt?
@@ -101,7 +102,7 @@ function safeCvTemplate(value) {
     : BASE_CV_TEMPLATE;
 }
 
-export function buildPrompt({ kind, input, memory, today, postedAt, lang, cvTemplate }) {
+export function buildPrompt({ kind, input, memory, today, postedAt, lang, cvTemplate, targetRoles = /** @type {string[]} */ ([]) }) {
   // AGENTS.md's "Output Language vs Market Modes" composition rule. The CLI
   // picks this up by reading AGENTS.md interactively; a one-shot headless
   // prompt has no such chance, so the rule has to be stated in the prompt or a
@@ -246,7 +247,7 @@ End with EXACTLY one final line: VERDICT: {5 if now live, else 1}/5 — {what yo
 
    **If WebFetch does not return the posting itself — a login/consent wall, a partial page shell with no job description, a 404 or expired ad, a paywall, a bot challenge, or a page whose text is not this job — this is the mode file's "posting appears closed" case: STOP BEFORE BLOCK A and do not generate an evaluation, a report or a CV.** That rule is the mode's, not this prompt's; modes/pipeline.md states the same thing for extraction — never treat a login wall or partial shell as a verified JD. Instead, say which URL you fetched and what came back, so the user can paste the job text themselves. A scored report about a login screen looks exactly like a scored report about the job, and a run that reports it could not read the posting is a correct outcome.
 
-${mem}${unattendedAmbiguityStep}2. Return the result to the trusted backend for canonical persistence. ${EVALUATION_ENVELOPE_INSTRUCTION}\n\n   The backend—not you—runs reserve-report-num.mjs, chooses reports/{num}-{company-slug}-${today}.md, writes a headered 10-column tracker addition (num, date, company, role, status, score, pdf, report, notes, url), and runs merge-tracker.mjs. Do not run those commands and do not write any file.
+${mem}${targetRolesInstruction(targetRoles)}${unattendedAmbiguityStep}2. Return the result to the trusted backend for canonical persistence. ${EVALUATION_ENVELOPE_INSTRUCTION}\n\n   The backend—not you—runs reserve-report-num.mjs, chooses reports/{num}-{company-slug}-${today}.md, writes a headered 10-column tracker addition (num, date, company, role, status, score, pdf, report, notes, url), and runs merge-tracker.mjs. Do not run those commands and do not write any file.
 
 3. NEVER submit an application, fill no forms, contact no one. This is evaluation + persistence ONLY.
 

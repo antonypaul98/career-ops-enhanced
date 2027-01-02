@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ExampleProfileNotice } from "@/components/example-profile-notice";
 import type { DetailKey, Details } from "@/lib/profile-details.mjs";
 
-const FIELDS: { key: Exclude<DetailKey, "usWork" | "visaNote">; label: string; type?: string; autoComplete: string; placeholder?: string }[] = [
+const FIELDS: { key: Exclude<DetailKey, "usWork" | "visaNote" | "roles">; label: string; type?: string; autoComplete: string; placeholder?: string }[] = [
   { key: "name", label: "Full name", autoComplete: "name" },
   { key: "email", label: "Email", type: "email", autoComplete: "email" },
   { key: "phone", label: "Phone", type: "tel", autoComplete: "tel" },
@@ -27,6 +27,7 @@ const inputClass =
 /** Contact details and work authorization, saved to config/profile.yml. */
 export function ProfileDetails() {
   const [{ stored, values }, setForm] = useState<{ stored: Details | null; values: Details | null }>({ stored: null, values: null });
+  const [described, setDescribed] = useState<string[]>([]);
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
@@ -38,6 +39,7 @@ export function ProfileDetails() {
         const body = await r.json();
         if (!r.ok) throw new Error(body.error);
         const fresh = body.details as Details;
+        setDescribed(body.describedRoles);
         // A reload keeps what the user is still typing.
         setForm((now) => {
           const next = { ...fresh };
@@ -70,9 +72,11 @@ export function ProfileDetails() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error);
       setForm({ stored: body.details, values: body.details });
+      setDescribed(body.describedRoles);
       setMessage({
         error: false,
-        text: "Saved. New résumés and scores use these details." + (body.backup ? ` The earlier version is config/${body.backup}.` : ""),
+        text: "Saved. New résumés and scores use these details." +
+          (changed.includes("roles") && values.roles.trim() ? " To search for these roles, choose “roles in my profile” in Explore or in a scheduled scan." : "") + (body.backup ? ` The earlier version is config/${body.backup}.` : ""),
       });
     } catch (e) {
       setMessage({ error: true, text: (e instanceof Error && e.message) || "Your details could not be saved." });
@@ -122,6 +126,26 @@ export function ProfileDetails() {
                   />
                 </label>
               ))}
+            </div>
+            <div className="mt-5 border-t border-border pt-4">
+              <label className="block text-sm font-medium text-foreground">
+                Target roles, one per line
+                <textarea
+                  value={values.roles}
+                  onChange={(e) => edit("roles", e.target.value)}
+                  rows={4}
+                  placeholder={"Data Engineer\nAnalytics Engineer"}
+                  aria-describedby="target-roles-help"
+                  disabled={busy}
+                  className={`${inputClass} font-normal`}
+                />
+              </label>
+              <p id="target-roles-help" className="mt-2 text-xs leading-relaxed text-faint">
+                Scoring here compares each job with these, unless you wrote your own target roles in modes/_profile.md. Explore and scheduled scans offer them as keywords; a scan you already saved
+                changes only when you edit it.
+                {described.length > 0 &&
+                  ` Your profile also describes: ${described.join(", ")}. To change those, edit archetypes in config/profile.yml.`}
+              </p>
             </div>
             <div className="mt-5 border-t border-border pt-4">
               <label className="block text-sm font-medium text-foreground">
