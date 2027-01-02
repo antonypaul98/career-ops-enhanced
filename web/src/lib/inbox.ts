@@ -24,6 +24,7 @@ export function sourceFromUrl(url: string): AtsSource | null {
   if (domainIs("icims.com")) return "icims";
   if (domainIs("smartrecruiters.com")) return "smartrecruiters";
   if (domainIs("bamboohr.com")) return "bamboohr";
+  if (host === "ats.rippling.com") return "rippling";
   return null;
 }
 

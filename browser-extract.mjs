@@ -50,7 +50,7 @@ import { LIVENESS_CONTEXT_OPTIONS, rejectPrivateOrInvalid } from './liveness-bro
 import { getCareerOpsRoot } from './path-resolver.mjs';
 import { resolveAtsApi, JD_TEXT_API_ATS } from './liveness-api.mjs';
 import { decodeEntities } from './providers/_html-entities.mjs';
-import { isWorkModelOnly } from './providers/greenhouse.mjs';
+import { isWorkModelOnly, officePlaces } from './providers/greenhouse.mjs';
 import { DEFAULT_USER_AGENT } from './user-agent.mjs';
 import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
@@ -406,7 +406,7 @@ export function normalizeGreenhouseJob(json, postingUrl, textCap = JD_TEXT_CAP) 
 
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
   const meta = [];
-  const offices = Array.isArray(json?.offices) ? json.offices.map((o) => str(o?.name)).filter(Boolean) : [];
+  const offices = Array.isArray(json?.offices) ? json.offices.flatMap(officePlaces) : [];
   let location = str(json?.location?.name);
   if (offices.length && (!location || isWorkModelOnly(location))) {
     location = [location, ...offices].filter(Boolean).join(' · ');

@@ -316,7 +316,10 @@ export default {
       // changes; the timing is preserved.
       { retries: ASHBY_RETRIES, baseDelayMs: ASHBY_BACKOFF_BASE_MS },
     ));
-    const jobs = Array.isArray(json?.jobs) ? json.jobs : [];
+    // `isListed: false` is a role the employer no longer shows on its board. Liveness
+    // and scoring already treat it as closed, so offering it wasted the user's time.
+    const jobs = (Array.isArray(json?.jobs) ? json.jobs : [])
+      .filter(/** @param {any} j */ (j) => j?.isListed !== false);
     return jobs.map(/** @param {any} j */ (j) => ({
       title: j.title || '',
       url: j.jobUrl || '',

@@ -36,6 +36,8 @@ export function InboxTriage({ inbox }: { inbox: InboxJob[] }) {
   const [locQ, setLocQ] = useState("");
   const [kw, setKw] = useState("");
   const [showAll, setShowAll] = useState(false);
+  // Jobs the employer took down stay out of the list until asked for.
+  const [showClosed, setShowClosed] = useState(false);
 
   // persisted triage state + ephemeral selection/undo
   const [shortlist, setShortlist] = useState<ShortItem[]>([]);
@@ -129,10 +131,13 @@ export function InboxTriage({ inbox }: { inbox: InboxJob[] }) {
     return SENIORITY_ORDER.filter((s) => set.has(s));
   }, [enriched, hidden]);
 
+  const closedCount = useMemo(() => enriched.filter((e) => e.job.closedAt && !hidden.includes(e.job.url)).length, [enriched, hidden]);
+
   const filtered = useMemo(
     () =>
       enriched.filter((e) => {
         if (hidden.includes(e.job.url)) return false;
+        if (Boolean(e.job.closedAt) !== showClosed) return false;
         if (within != null && (e.age == null || e.age > within)) return false;
         if (sources.size && (!e.source || !sources.has(e.source))) return false;
         if (seniorities.size && (!e.seniority || !seniorities.has(e.seniority))) return false;
@@ -140,7 +145,7 @@ export function InboxTriage({ inbox }: { inbox: InboxJob[] }) {
         if (kw.trim() && !`${e.job.company} ${e.job.role}`.toLowerCase().includes(kw.trim().toLowerCase())) return false;
         return true;
       }),
-    [enriched, hidden, within, sources, seniorities, locQ, kw],
+    [enriched, hidden, showClosed, within, sources, seniorities, locQ, kw],
   );
 
   // 🔴 SINGLE ORDER PLUG POINT — freshness only (newest first_seen first; unknown last).
@@ -242,7 +247,7 @@ export function InboxTriage({ inbox }: { inbox: InboxJob[] }) {
         availSources={availSources}
         availSeniorities={availSeniorities}
         resultCount={filtered.length}
-        totalCount={enriched.length - hiddenCount}
+        totalCount={showClosed ? closedCount : enriched.length - hiddenCount - closedCount}
         anyActive={anyFacet}
         onClear={() => { setWithin(null); setSources(new Set()); setSeniorities(new Set()); setLocQ(""); setKw(""); }}
       />
@@ -250,13 +255,20 @@ export function InboxTriage({ inbox }: { inbox: InboxJob[] }) {
       {/* batch header: fresh slice by default, or the full filtered set */}
       <div className="mt-4 flex items-baseline justify-between gap-3">
         <p className="text-sm font-medium text-foreground">
-          {capped ? "Fresh — worth a look" : anyFacet ? `${filtered.length} match${filtered.length === 1 ? "" : "es"}` : "All roles"}
+          {showClosed ? "No longer listed by the employer" : capped ? "Fresh — worth a look" : anyFacet ? `${filtered.length} match${filtered.length === 1 ? "" : "es"}` : "All roles"}
         </p>
-        {hiddenCount > 0 && (
-          <button type="button" onClick={restoreHidden} className="text-xs text-faint transition-colors hover:text-foreground">
-            {hiddenCount} hidden · restore
-          </button>
-        )}
+        <div className="flex items-baseline gap-4">
+          {(closedCount > 0 || showClosed) && (
+            <button type="button" onClick={() => { setShowClosed((v) => !v); setSelected(new Set()); }} className="text-xs text-faint transition-colors hover:text-foreground">
+              {showClosed ? "Back to open roles" : `${closedCount} no longer listed · show`}
+            </button>
+          )}
+          {hiddenCount > 0 && (
+            <button type="button" onClick={restoreHidden} className="text-xs text-faint transition-colors hover:text-foreground">
+              {hiddenCount} hidden · restore
+            </button>
+          )}
+        </div>
       </div>
 
       {/* multi-select action bar */}
@@ -291,8 +303,10 @@ export function InboxTriage({ inbox }: { inbox: InboxJob[] }) {
         </ul>
       ) : (
         <div className="mt-3 rounded-2xl border border-dashed border-border bg-surface/30 px-6 py-10 text-center">
-          <p className="font-display text-lg">No matches</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-muted">Loosen the filters to see more of your inbox.</p>
+          <p className="font-display text-lg">{anyFacet ? "No matches" : "Nothing here"}</p>
+          <p className="mx-auto mt-1 max-w-sm text-sm text-muted">
+            {anyFacet ? "Loosen the filters to see more of your inbox." : showClosed ? "No saved role is marked as taken down." : "Every role left in your inbox was hidden or taken down by its employer."}
+          </p>
         </div>
       )}
 

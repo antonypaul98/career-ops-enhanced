@@ -82,28 +82,42 @@ function toEpochMs(value) {
 // ── Office enrichment ───────────────────────────────────────────────
 // Some Greenhouse boards put the *work model* ("Hybrid", "In-Office",
 // "Distributed") in location.name and keep the actual city in the separate
-// offices[] array — which the /jobs list endpoint does not return. For those
+// offices[] array. Each office has a name and often a separate address ("HQ",
+// "San Jose, CA, United States"); both are kept, since the name alone may say
+// nothing. Others print no place, or "Multiple Locations". For those
 // boards scan.mjs's location_filter never sees a city, so every role is
 // evaluated against the string "Hybrid" and silently dropped. Same bug class
 // as #1073 (Ashby dropping secondaryLocations), different provider.
 //
-// The city is recoverable from /v1/boards/{slug}/offices, which nests
+// When the list answer carries a posting's own offices[], they are used as they are.
+// Otherwise the city is recoverable from /v1/boards/{slug}/offices, which nests
 // offices → departments → jobs and costs one extra request. That request is
 // only worth making for boards that actually exhibit the pattern: boards
 // already reporting real cities pay nothing (Datadog's /offices is 2.8MB).
 
-const WORK_MODEL = /^(?:hybrid|in[-\s]?office|on[-\s]?site|distributed|remote|flexible)$/i;
+const WORK_MODEL = /^(?:hybrid|in[-\s]?office|on[-\s]?site|distributed|remote|flexible|(?:multiple|various|several|\d+)\s+(?:locations?|offices?)|hq|headquarters)$/i;
 
 /**
- * True when a location string carries a work model but no geography at all
- * ("Hybrid", "Distributed; Hybrid"). Anything with a place in it
+ * What one office says about where it is: its name, its address, or both.
+ * @param {any} office
+ * @returns {string[]}
+ */
+export function officePlaces(office) {
+  return [office?.name, office?.location]
+    .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    .filter(Boolean);
+}
+
+/**
+ * True when a location string carries a work model or a placeholder but no geography
+ * at all ("Hybrid", "Distributed; Hybrid", "Multiple Locations"). Anything with a place in it
  * ("Hybrid - London", "Remote (Canada)") is already filterable and is left
  * alone, so enrichment can never rewrite a location that was working.
  * @param {unknown} name
  */
 export function isWorkModelOnly(name) {
   if (typeof name !== 'string') return false;
-  const parts = name.split(';').map(s => s.trim()).filter(Boolean);
+  const parts = name.split(/[;,/|]/).map(s => s.trim()).filter(Boolean);
   return parts.length > 0 && parts.every(p => WORK_MODEL.test(p));
 }
 
@@ -119,7 +133,7 @@ export function officesUrlFor(apiUrl) {
 }
 
 /**
- * Build jobId → Set(office names) by walking offices → departments → jobs.
+ * Build jobId → Set(office names and addresses) by walking offices → departments → jobs.
  * A job listed under several offices collects all of them, which is how a
  * genuinely multi-site role keeps every city it is open to.
  * @param {any} json
@@ -132,13 +146,13 @@ export function buildOfficeMap(json) {
     if (!Array.isArray(offices)) return;
     for (const office of offices) {
       if (!office || typeof office !== 'object') continue;
-      const name = typeof office.name === 'string' ? office.name.trim() : '';
-      if (name) {
+      const places = officePlaces(office);
+      if (places.length) {
         for (const dept of Array.isArray(office.departments) ? office.departments : []) {
           for (const job of Array.isArray(dept?.jobs) ? dept.jobs : []) {
             if (!job || job.id == null) continue;
             if (!map.has(job.id)) map.set(job.id, new Set());
-            map.get(job.id).add(name);
+            for (const place of places) map.get(job.id).add(place);
           }
         }
       }
@@ -197,9 +211,12 @@ export default {
     const jobs = Array.isArray(json?.jobs) ? json.jobs : [];
     const usable = jobs.filter(/** @param {any} j */ j => j.absolute_url);
 
-    // Only pay for /offices when this board actually hides its cities there.
+    /** @param {any} j */
+    const needsPlace = (j) => !String(j.location?.name ?? '').trim() || isWorkModelOnly(j.location?.name);
+    // Only pay for /offices when this board actually hides its cities there and
+    // did not already send them with the posting.
     let officeMap = null;
-    if (usable.some(/** @param {any} j */ j => isWorkModelOnly(j.location?.name))) {
+    if (usable.some(/** @param {any} j */ j => isWorkModelOnly(j.location?.name) && !Array.isArray(j.offices))) {
       const officesUrl = officesUrlFor(apiUrl);
       if (officesUrl) {
         try {
@@ -223,8 +240,8 @@ export default {
 
     return usable.map(/** @param {any} j */ (j) => {
       let location = j.location?.name || '';
-      if (officeMap && isWorkModelOnly(location)) {
-        const offices = officeMap.get(j.id);
+      if (needsPlace(j)) {
+        const offices = Array.isArray(j.offices) ? new Set(j.offices.flatMap(officePlaces)) : officeMap?.get(j.id);
         // Sorted, not in /offices traversal order. The set is built by walking
         // the office tree, so the order is Greenhouse's, and it is not promised
         // to be stable between responses. Unsorted, a board that re-orders its
@@ -232,7 +249,7 @@ export default {
         // dedupe key (scan.mjs `normalizeLocationForDedup`) and the row already
         // written to scan-history.tsv — so a posting nothing changed about
         // reads as new. Sorting costs nothing and removes the dependency.
-        if (offices && offices.size > 0) location = [location, ...[...offices].sort()].join(' · ');
+        if (offices && offices.size > 0) location = [location.trim(), ...[...offices].sort()].filter(Boolean).join(' · ');
       }
       const description = contentToText(j.content);
       return {

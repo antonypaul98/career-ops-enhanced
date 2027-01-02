@@ -1,5 +1,7 @@
 // @ts-check
 import { explicitEmploymentType } from './_config-utils.mjs';
+import { countryName } from './_region-name.mjs';
+import { usLocationVerdict } from '../lib/offer-qualification.mjs';
 
 /** @typedef {import('./_types.js').Provider} Provider */
 
@@ -57,8 +59,14 @@ function resolveApiUrl(entry) {
  *  former silently hides every other eligible location from scan.mjs's
  *  location_filter (e.g. a req open in Barcelona AND Montevideo looks
  *  Barcelona-only). Mirrors resolveLocation() in providers/remotli.mjs.
- *  @param {any} categories */
-function resolveLocation(categories) {
+ *
+ *  Lever keeps the country in its own two-letter `country` field, so a US role
+ *  shown as "Plano", "Headquarters" or "Remote" read as country unknown and
+ *  US-only dropped it. The country is added to the primary place only when that
+ *  place does not already tell: it never overrules what the employer wrote.
+ *  @param {any} categories
+ *  @param {any} country */
+function resolveLocation(categories, country) {
   const primary = typeof categories?.location === 'string' ? categories.location.trim() : '';
   const all = Array.isArray(categories?.allLocations)
     ? categories.allLocations.filter(l => typeof l === 'string' && l.trim()).map(l => l.trim())
@@ -66,6 +74,16 @@ function resolveLocation(categories) {
   const merged = [];
   for (const l of [primary, ...all]) {
     if (l && !merged.some(m => m.toLowerCase() === l.toLowerCase())) merged.push(l);
+  }
+  const code = typeof country === 'string' ? country.trim() : '';
+  // An unassigned code comes back unchanged, and "ZZ" means no known country.
+  const named = /^[a-z]{2}$/i.test(code) && !/^zz$/i.test(code) ? countryName(code) : '';
+  if (named.length > 2) {
+    if (!merged.length) merged.push(named);
+    // Without `location` the country cannot be tied to one of the listed places.
+    else if (primary && usLocationVerdict(primary) === 'unknown' && !primary.toLowerCase().includes(named.toLowerCase())) {
+      merged[0] = `${primary}, ${named}`;
+    }
   }
   return merged.join('; ');
 }
@@ -93,7 +111,7 @@ export default {
       title: j.text || '',
       url: j.hostedUrl || '',
       company: entry.name,
-      location: resolveLocation(j.categories),
+      location: resolveLocation(j.categories, j.country),
       // Lever's v0 postings list ships the full description for free (same
       // payload, no per-job request) — enables scan.mjs content_filter.
       description: typeof j.descriptionPlain === 'string' ? j.descriptionPlain : '',

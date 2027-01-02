@@ -43,8 +43,8 @@ Every commit of these is on main, so they can be closed without losing work:
 
 ## Well-known US employers
 
-- Every US-only search and scheduled full scan now first checks 73 reviewed US
-  employers (33 Greenhouse, 9 Ashby, 2 Lever, 29 Workday), on top of the rotating
+- Every US-only search and scheduled full scan now first checks 193 reviewed US
+  employers (69 Greenhouse, 17 Ashby, 22 Lever, 72 Workday, 13 iCIMS), on top of the rotating
   slice, for the sources that are ticked. Before, each came round only once per lap
   of the directory. List and evidence: `data-static/us-employers.json`.
 - Results show the employer's real name ("Bank of America", not "ghr"). A scheduled
@@ -52,9 +52,33 @@ Every commit of these is on main, so they can be closed without losing work:
 - A row needs a public job link found by web search that ties the board to the
   employer, and the board must be in the public directory. No board was opened from
   the build environment, so none is confirmed as answering today.
-- Left out for lack of evidence, not because they are bad: MongoDB, Elastic,
-  Snowflake, Notion, Cursor, Pinterest, Airbnb, Instacart, Roblox, SoFi, Rubrik,
-  HPE, Target, Home Depot, T-Mobile, Equinix, Broadcom, Fiserv, Fidelity, Vanguard.
+- Added 2027-01-01: 40, among them MongoDB, Airbnb, Coinbase, Pinterest, Notion, Cursor,
+  Adobe, Dell, HPE, Target, Fidelity, Vanguard, Fiserv and Broadcom.
+- Added later on 2027-01-01: 47 more, among them Vercel, Cribl, PagerDuty, Chainguard,
+  Perplexity, Red Hat, Morgan Stanley, GEICO, General Motors, Nasdaq, Zillow and Expedia.
+- Added 2027-01-02: 20 on Lever, among them Veeva, Spotify, Shield AI, WHOOP, Sysdig,
+  JumpCloud, AHEAD and Coalfire. Each posting was read, most from stored copies dated
+  October 2026 to January 2027 or undated, so none is confirmed open. Rackspace and
+  Belvedere Trading were left out: their postings did not load.
+- Also added 2027-01-02: the first 13 on iCIMS (Atlassian, Stifel, W. R. Berkley, AmTrust,
+  Cotiviti, HealthEdge, Origami Risk, Seismic, DrFirst, GreenSky, Concora Credit, C1,
+  Western & Southern). Each posting was read from a stored copy and named a US place. Left
+  out: Hyland, One Identity and HERE (the posting read was in India), Peraton, LMI and REI
+  Systems (the postings read need a clearance), and MSCI, RealPage, Joby, ComPsych and
+  Steampunk (postings did not load). W. R. Berkley and Concora Credit said "no sponsorship"
+  on the posting read.
+- Full scans skip Jobgether's Lever account (`LEVER_REPOSTERS` in `scan-ats-full.mjs`). It
+  reposts other companies' jobs without naming them, so they cannot be confirmed at the
+  employer. Its jobs already in the inbox stay, and are still checked for closure.
+- Still left out, because no job link on the listed board was found: Elastic (only a
+  referral board), Snowflake, Home Depot, T-Mobile, Equinix, Verizon, Zoom, Lowe's, Nike,
+  Equifax, Fastly, Nuro, Fivetran. Morningstar's link is on a board the directory lacks, and
+  Applied Intuition has links on two systems, so which one is current is unknown.
+- Explore stops a source after 230 seconds by default. 72 Workday boards were not timed
+  against live boards: if Explore often says Workday was stopped early, raise
+  `scan.timeout_seconds` or trim the list. Scheduled scans have 25 minutes.
+- Amazon is not offered: the amazon.jobs robots.txt could not be read from the build
+  environment. `providers/amazon.mjs` stays for a board a user adds to `portals.yml`.
 
 ## SmartRecruiters
 
@@ -72,11 +96,44 @@ Every commit of these is on main, so they can be closed without losing work:
   /docs/objects. No usage terms or limit are stated there. Its robots.txt and the live
   feed could not be read from the build environment, so nothing here is confirmed live.
 
+## Rippling
+
+- Explore and scheduled scans now offer Rippling, read from 22 reviewed US employers
+  (Opendoor, Root Insurance, Webull, Aerospike, Spectro Cloud, CBTS and others). No public
+  company list exists. It is NOT ticked by default: its robots.txt and terms could not be
+  read from the build environment (developer.rippling.com/documentation/job-board-api came
+  back without its text).
+- The list has no dates, so a fresh-only sweep would have dropped every role. A role that
+  passes the title and place filters is now dated from its own record, which also gives the
+  job text and employment type.
+- The record has no open/closed field. A role is scored only when it is also on the
+  employer's current board, under the same title.
+- Each employer name and a US place was read on its own posting page on 2027-01-01, mostly
+  from stored copies dated October 2026. Root Insurance was read from its board page. The
+  record's fields come from one real public record. No scan has run against a live board.
+- Left out: Malwarebytes, Anaconda, SmartSuite, Closinglock and Rippling itself (the link
+  redirected, or the job was gone), Pythian and Corva (the posting read was not in the US).
+
+## Same job on two sources
+
+- A job an employer lists on two hiring systems (Visa is read from both Workday and
+  SmartRecruiters) reached the inbox twice, because only links were compared. Explore and
+  scheduled full scans now keep one. Rule: `lib/same-opening.mjs`, copied to `web/src/lib`.
+- Dropped only when employer, title and every US city and state agree, the other copy came
+  from a different source, and it was found in the same run or saved in the last 30 days.
+  Anything unclear is kept: no city, "2 Locations", remote beside office, other spellings
+  of the employer. Two listings on one board are always kept.
+- Not covered: the `portals` engine, roles already in the inbox, and plain "Remote, US".
+- Tested with synthetic boards, and Explore in a real browser. Live boards are unverified.
+
 ## iCIMS
 
 - Explore and scheduled scans now offer iCIMS (about 10,100 employer boards in the
   same public directory as the other sources). It is on for new searches. Searches
   and scans saved earlier keep their own source list: edit one and tick iCIMS.
+- The directory lists 3,249 of its 10,108 iCIMS boards twice ("acme" and "careers-acme"), so
+  a third of each scan re-read boards. Each is now read once: a lap is 6,859 boards. The
+  other directories have no such repeats.
 - iCIMS roles show the employer's name from the posting, and can be scored: the
   public link is an empty frame, so scoring reads the inner page.
 - US-only no longer drops "New Mexico", and a foreign country code in a posting
@@ -118,8 +175,23 @@ Every commit of these is on main, so they can be closed without losing work:
   named ("New York, NY; London, UK"). Before, naming the country dropped it. One office
   printed as two parts ("Boston · United Kingdom", "Kochi, IN · India"), "US hours" beside
   a foreign place, and any list naming a region such as Europe or "worldwide" stay out.
-- Not covered: a comma-only list ("New York, London, UK") is still dropped, and the
-  separate opt-in `location_filter.require_us_evidence` keeps its stricter rule.
+- Lever keeps the country in a separate field that was ignored, so a US role shown as
+  "Plano", "Headquarters" or "Remote" counted as unknown and US-only dropped it. The
+  country now fills that gap ("Plano, United States") and never overrules a stated place.
+  The field was confirmed from a public sample of Lever postings (huggingface.co/datasets/
+  logiover/lever-postings-scraper-sample-data), not from Lever's own documentation or a
+  live board, which could not be read from the build environment.
+- A Greenhouse role shown only as "Hybrid", "Remote", "Multiple Locations", "HQ" or with no
+  place now takes the address of its office ("San Jose, CA, United States"), so US-only can
+  judge it. A stated place is never changed. Whether the list answer carries `offices` could
+  not be read from Greenhouse's documentation or a live board here; without them the separate
+  office list is used as before, and a role with a blank place stays unknown.
+- "Anywhere in the US", "United States, Canada", "New York, London, UK" and "San Francisco,
+  CA, Dublin, Ireland" were dropped; they are kept now. In a comma list the foreign country
+  owns the words before it, so "Boston, Lincolnshire, UK" and "Perth, WA, Australia" stay out.
+- Not covered: a comma list whose foreign city is not a known one ("Austin, Texas,
+  Manchester, UK") is still dropped, and the separate opt-in
+  `location_filter.require_us_evidence` keeps its stricter rule.
 - Tested with synthetic boards only.
 
 ## Source health
@@ -133,23 +205,77 @@ Every commit of these is on main, so they can be closed without losing work:
   `portals.yml` employers come from the existing `data/portal-health.tsv`.
 - It starts empty and fills in from the next scheduled scan. Tested with synthetic data.
 
+## Saved jobs the employer took down
+
+- A saved job stayed in the inbox for good after its employer removed it. A scheduled
+  full scan now compares saved Greenhouse, Lever and Ashby jobs with the employer's
+  complete board. A missing one moves to "no longer listed" in the inbox (one click shows
+  it), and the scan's message counts new ones. `data/pipeline.md` is not changed, and a job
+  that is listed again comes back.
+- Besides the boards it reads anyway, each scheduled scan reads up to 100 more boards that
+  only saved jobs are on, the longest unchecked first. Switched-off sources are not contacted.
+- Saved Workday jobs are asked for one by one, by their own public record, up to 100 more
+  a run. One is marked only when the record is gone or withdrawn and the employer's careers
+  site still lists other jobs: a renamed site answers "not found" for everything.
+- Saved SmartRecruiters jobs are asked for the same way, within the same 100. One is marked
+  only when its public record says `active: false`. "Not found" is left as unknown, so a
+  job whose record is deleted stays in the list: what a closed job really answers could
+  not be read from the build environment.
+- Never marked: a job on an empty or unreachable board, on a board with a link of unknown
+  shape, or on a source that pages its results (iCIMS, BambooHR, Rippling). Greenhouse jobs on an employer's own site are checked only when a scan reads
+  that employer. Rule: `lib/closed-openings.mjs`.
+- Tested with synthetic boards, and the inbox in a real browser. Live boards are unverified.
+
+## Unlisted Ashby roles
+
+- Scans still offered a role Ashby marks `isListed: false`, though scoring and the
+  liveness check already treat that as closed. Such roles are no longer offered, and a
+  saved one moves to "no longer listed". A role without the mark is kept. Synthetic data only.
+
+## Version label
+
+- The version and commit in the corner label and in bug reports are now fixed when the
+  app is built. Before, they were read from the checkout on every request, so after an
+  update without a rebuild they named code that was not running.
+- `coreVersion` is still read live, because the core scripts run from the checkout.
+
+## Waiting branches
+
+- GitHub's macOS test machines were short on 2027-01-01 (#109 needed 10 attempts), so finished
+  work was stacked, each branch holding the one before it. In order: `fix/same-job-two-sources`,
+  `feat/rippling-source`, `feat/closed-saved-smartrecruiters`, `fix/us-only-place-lists`,
+  `fix/greenhouse-ashby-real-jobs`, `feat/47-more-us-employers` (all end in `-20270101`),
+  then `feat/lever-us-employers-20270102`, then `feat/icims-once-20270102`. If one is not on main yet, open or rerun its PR before starting new work.
+  Merging a later one also lands the earlier ones.
+
 ## Next
 
-1. From a machine that can reach it, read `https://<employer>.bamboohr.com/robots.txt`
+1. From a machine that can reach it, read `https://www.amazon.jobs/robots.txt`. If it allows
+   `/en/search.json`, offer Amazon with a US filter. Also read `https://<employer>.bamboohr.com/robots.txt`
    and one `/careers/<id>/detail`. If both agree with the above, add BambooHR to
-   `DEFAULT_ATS` in `web/src/lib/explore.ts`; if robots.txt forbids it, remove it.
+   `DEFAULT_ATS` in `web/src/lib/explore.ts`; if robots.txt forbids it, remove it. Do the
+   same for Rippling with `https://ats.rippling.com/robots.txt` and the page named above.
 2. Widen the sweep one source at a time where a lawful public company list exists.
-3. `/api/version` reports the checkout's commit, not the running build, so it can
-   name a version that is not being served. Report the build's own commit.
-4. Add Oracle Recruiting the same way (`dataset: null` in `SOURCES`, rows in
-   `data-static/us-employers.json`). Public job links found on 2027-01-01: JPMorgan
-   `jpmc.fa.oraclecloud.com` CX_1001, Oracle `eeho.fa.us2.oraclecloud.com` jobsearch, Ford
-   `efds.fa.em5.oraclecloud.com` CX_1, Macy's `ebwh.fa.us2.oraclecloud.com` CX_1001. Read
-   each robots.txt first, or leave it unticked. Workable, Jobvite, Rippling and
-   SuccessFactors have no public list either (404 on 2027-01-01).
-5. After a first scheduled scan on the Mac, open Portals, see which well-known employers
+3. Do not offer Oracle Recruiting as a source: Oracle's documentation marks these job
+   endpoints "only for Oracle internal use" (docs.oracle.com, Recruiting CE Job
+   Requisitions, read 2027-01-01). `providers/oraclecloud.mjs` stays for boards a user adds
+   to `portals.yml`. Workable, Jobvite and SuccessFactors have no public company list (404
+   on 2027-01-01): reviewed rows, as for SmartRecruiters, are the way in, once the terms of
+   each public feed have been read. Workable's help centre does document a public feed of
+   published jobs (help.workable.com article 115012771647, no terms or limits stated), but
+   three searches of its postings found mostly staffing agencies and small firms.
+4. After a first scheduled scan on the Mac, open Portals, see which well-known employers
    did not answer and fix or drop those rows. Then add the ones listed as left out.
-6. Confirm the list above on the Mac.
+5. Confirm the list above on the Mac.
+6. Open one closed SmartRecruiters job's public record
+   (`api.smartrecruiters.com/v1/companies/<company>/postings/<id>`). If it answers "not
+   found", treat that as closed too, under the same guard as Workday in `openingListed`.
+
+## Optional, needs a free key
+
+- USAJOBS (federal jobs) has an official search API (developer.usajobs.gov), but it needs a
+  free key requested with an email address. Nothing is built for it. Most federal roles
+  require US citizenship, so it helps only if that fits the user.
 
 ## Rules that still hold
 

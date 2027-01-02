@@ -28,7 +28,25 @@ test('every listed board is usable, unique, and backed by a link on that same bo
     const board = new URL(entry.careers_url);
     const host = (h) => (row.ats === 'greenhouse' ? h.replace(/^(job-)?boards\./, '') : h);
     assert.equal(host(evidence.hostname), host(board.hostname), row.name);
-    assert.ok(evidence.pathname.toLowerCase().split('/').includes(board.pathname.slice(1).toLowerCase()), `${row.name}: evidence is another board`);
+    // An iCIMS board is its own host, compared above; the others share one host.
+    if (row.ats !== 'icims') assert.ok(evidence.pathname.toLowerCase().split('/').includes(board.pathname.slice(1).toLowerCase()), `${row.name}: evidence is another board`);
+    // A bare board page does not show whose board it is; a posting does.
+    assert.match(evidence.pathname, row.ats === 'greenhouse' ? /\/jobs\/\d+$/ : row.ats === 'workday' ? /\/job\/.+_[\w-]+$/ : row.ats === 'icims' ? /^\/jobs\/\d+\/[^/]+\/job$/ : row.ats === 'rippling' ? /^\/[^/]+\/jobs\/[0-9a-f-]{36}$/ : /^\/[^/]+\/[^/]+$/, `${row.name}: evidence is not one job`);
+  }
+});
+
+test('well-known employers of cloud, platform and data engineers are read on every US-only scan', () => {
+  const bySource = loadReviewedEmployers();
+  const expected = {
+    greenhouse: ['Airbnb', 'Chainguard', 'Coinbase', 'Cribl', 'MongoDB', 'PagerDuty', 'Pinterest', 'Roblox', 'Rubrik', 'SoFi', 'Vercel'],
+    ashby: ['Cursor', 'LangChain', 'Modal', 'Notion', 'Perplexity', 'Plaid', 'Render'],
+    lever: ['AHEAD', 'Coalfire', 'FloQast', 'JumpCloud', 'Shield AI', 'Spotify', 'Sysdig', 'Veeva Systems', 'WHOOP'],
+    icims: ['Atlassian', 'Cotiviti', 'HealthEdge', 'Origami Risk', 'Stifel', 'W. R. Berkley'],
+    workday: ['Adobe', 'Broadcom', 'Dell Technologies', 'Fidelity Investments', 'Fiserv', 'GEICO', 'General Motors', 'Hewlett Packard Enterprise', 'Morgan Stanley', 'Red Hat', 'Target', 'Vanguard', 'Zillow'],
+  };
+  for (const [source, names] of Object.entries(expected)) {
+    const read = reviewedEntries(bySource[source], SOURCES[source].toEntry).map((entry) => entry.name);
+    assert.deepEqual(names.filter((name) => !read.includes(name)), [], source);
   }
 });
 
@@ -105,5 +123,15 @@ test('a random Explore sample includes the employers; without the flag nothing c
     assert.deepEqual([...plain.visited].sort(), companies.slice(0, 3));
     assert.equal('usEmployers' in plain.json, false);
     assert.equal(sweep(root, ['--limit', '3', '--us-employers']).code, 1, 'needs --rotate or --shuffle');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a reposting account in the directory is never read as an employer', () => {
+  const root = sandbox(['jobgether', 'Jobgether', ...companies]);
+  try {
+    const run = sweep(root, ['--limit', '5', '--rotate', 'daily']);
+    assert.deepEqual([...run.visited].sort(), companies.slice(0, 5));
+    assert.equal(run.json.rotation.lever.total, companies.length);
+    assert.equal(sweep(root, ['--dry-run']).visited.some((slug) => /jobgether/i.test(slug)), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

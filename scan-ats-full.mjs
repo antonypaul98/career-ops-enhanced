@@ -7,8 +7,8 @@
  * inverts the direction: it walks public directories of companies per ATS
  * (Greenhouse, Lever, Ashby, Workday, iCIMS, BambooHR) and surfaces fresh
  * postings that match your portals.yml `title_filter` / `location_filter` —
- * no manual company curation needed. SmartRecruiters has no public directory, so
- * it checks the reviewed employers in data-static/us-employers.json instead.
+ * no manual company curation needed. SmartRecruiters and Rippling have no public
+ * directory, so they check the reviewed employers in data-static/us-employers.json instead.
  *
  * Optional `title_filter_full` in portals.yml overrides `title_filter` for
  * THIS scanner only, so the keywords tuned for scan.mjs's curated company
@@ -62,7 +62,9 @@ import workday, { WORKDAY_TRUNCATED_REASON } from './providers/workday.mjs';
 import icims from './providers/icims.mjs';
 import bamboohr from './providers/bamboohr.mjs';
 import smartrecruiters from './providers/smartrecruiters.mjs';
+import rippling from './providers/rippling.mjs';
 import { buildTitleFilter, buildTitleFilterOverrides, buildTitleFilterWithOverrides, buildLocationFilter, buildContentFilter, matchedTitleKeywords, loadSeenUrls, normalizeUrlForDedup, appendToPipeline, appendToScanHistory, findBlacklistEntry, loadBlacklist, parseSinceDays, PORTALS_PATH, PIPELINE_PATH, SCAN_HISTORY_PATH } from './scan.mjs';
+import { createCopyCheck } from './lib/same-opening.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { printScanSummaryHeader } from './lib/scan-summary-marker.mjs';
 import { SEED_SOURCES, toPortalEntry } from './seeds/vc-portfolios.mjs';
@@ -76,6 +78,7 @@ import { loadProviders } from './providers/_registry.mjs';
 import { employmentVerdict, sponsorshipVerdict, clearanceVerdict, matchesQualificationFilter } from './lib/explore-qualifier.mjs';
 import { boardId, loadReviewedEmployers, reviewedEntries } from './lib/reviewed-employers.mjs';
 import { saveSourceHealth } from './lib/source-health.mjs';
+import { ASKED_ONE_BY_ONE, createClosedCheck, loadClosedOpenings, openingListed, pendingOpenings, saveClosedOpenings } from './lib/closed-openings.mjs';
 import { ROTATION_SCOPE_RE, advanceRotation, boardAnswered, loadRotation, planRotation, saveRotation } from './lib/scan-rotation.mjs';
 
 export { matchesQualificationFilter }; // scan.mjs applies the same filter
@@ -131,6 +134,12 @@ const CHECKPOINT_EVERY = 500;
 const DEAD_BOARDS_PATH = path.join(DATA_ROOT, 'data/dead-boards.tsv');
 const ROTATION_PATH = path.join(DATA_ROOT, 'data/scan-rotation.json');
 const SOURCE_HEALTH_PATH = path.join(DATA_ROOT, 'data/source-health.json');
+const CLOSED_OPENINGS_PATH = path.join(DATA_ROOT, 'data/closed-openings.json');
+// Boards read only to see whether their saved jobs are still listed. Small enough to
+// add about a minute; the longest unchecked go first, so the rest follow next time.
+const RECHECK_BOARDS_PER_RUN = 100;
+// The same for saved Workday and SmartRecruiters jobs, each of which is one small request.
+const RECHECK_POSTINGS_PER_RUN = 100;
 
 export function loadCheckpoint(file = CHECKPOINT_PATH) {
   if (!existsSync(file)) return null;
@@ -219,6 +228,12 @@ const SLUG_RE = /^[A-Za-z0-9._-]+$/;
 // contiguous corrupted block, and none corresponds to a real company (#4454).
 const WORKDAY_JUNK_TENANT_RE = /^wd\d+$/i;
 
+// Accounts in the Lever directory that repost other companies' jobs. Jobgether's
+// postings say they are "listed on behalf of a partner company" and do not name it
+// (read 2027-01-01), so no role there can be confirmed at its employer, and its
+// board is so large (#4177) that it would crowd out real employers.
+const LEVER_REPOSTERS = new Set(['jobgether']);
+
 // SSRF guard / defense in depth: confirm a constructed careers_url actually
 // resolves to the expected ATS host before it reaches provider.fetch. Returns
 // the synthetic entry, or null if the URL won't parse or the host isn't canonical.
@@ -267,6 +282,7 @@ export const SOURCES = {
     // Whole directory behind one host — see SINGLE_HOST_CONCURRENCY.
     concurrency: SINGLE_HOST_CONCURRENCY,
     dataset: `${DATASET_BASE}/lever_companies.json`,
+    reposters: LEVER_REPOSTERS,
     toEntry: (slug) => SLUG_RE.test(String(slug))
       ? entryOnHost(String(slug), `https://jobs.lever.co/${slug}`, h => h === 'jobs.lever.co')
       : null,
@@ -328,6 +344,16 @@ export const SOURCES = {
     emptyIsNoAnswer: true,
     toEntry: (slug) => SLUG_RE.test(String(slug))
       ? entryOnHost(String(slug), `https://jobs.smartrecruiters.com/${slug}`, h => h === 'jobs.smartrecruiters.com')
+      : null,
+  },
+  rippling: {
+    provider: rippling,
+    concurrency: SINGLE_HOST_CONCURRENCY,
+    dataset: null, // no public company list, as for smartrecruiters
+    // The provider reports a board it could not read as an empty list.
+    emptyIsNoAnswer: true,
+    toEntry: (slug) => SLUG_RE.test(String(slug))
+      ? entryOnHost(String(slug), `https://ats.rippling.com/${slug}`, h => h === 'ats.rippling.com')
       : null,
   },
 };
@@ -617,6 +643,50 @@ export function loadDiscoverySeenUrls(opts = {}, loader = loadSeenUrls) {
   return loader({}, {
     extraTokensFor: (url, portal) => providerForSource(portal)?.dedupKey?.({ url }),
   }).seen;
+}
+
+// Long enough for both copies of an opening to appear, short enough that a job the
+// employer really opens again later is shown again.
+const COPY_WINDOW_DAYS = 30;
+
+/**
+ * Drop an offer that another source already showed, in this run or in a sweep of the
+ * last COPY_WINDOW_DAYS. Call it after every other filter: a copy that was itself
+ * filtered out must not hide the one that passes.
+ */
+export function dropCrossSourceCopies(offers, historyText = '', today = localToday()) {
+  const isCopy = createCopyCheck();
+  const oldest = new Date(Date.parse(today) - COPY_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
+  for (const line of historyText.split('\n')) {
+    const [, seenOn, source, title, company, status, location] = line.split('\t');
+    if (status === 'added' && seenOn >= oldest && providerForSource(source)) isCopy({ company, title, location, source });
+  }
+  return offers.filter((offer) => !isCopy(offer));
+}
+
+/**
+ * The directory with each board listed once. About a third of the iCIMS names are
+ * the same board twice ("acme" and "careers-acme" are both careers-acme.icims.com),
+ * so a capped scan spent a third of its places re-reading boards. The name that
+ * also carries a fallback address is kept. Unusable names pass through unchanged.
+ * @param {string[]} list
+ * @param {(raw: string) => any} toEntry
+ * @param {Iterable<string>} [taken] addresses already read this run
+ */
+export function uniqueBoards(list, toEntry, taken = []) {
+  const done = new Set(taken);
+  const kept = new Map();
+  list.forEach((raw, i) => {
+    const entry = toEntry(raw);
+    const url = entry?.careers_url;
+    if (!url) { kept.set(i, i); return; }
+    if (done.has(url)) return;
+    const earlier = kept.get(url);
+    if (earlier === undefined || (entry.fallback_urls && !earlier.hasFallback)) {
+      kept.set(url, { i, hasFallback: Boolean(entry.fallback_urls) });
+    }
+  });
+  return [...kept.values()].map((v) => (typeof v === 'number' ? v : v.i)).sort((a, b) => a - b).map((i) => list[i]);
 }
 
 // Cap-aware company sampling. Default: the dataset's natural (alphabetical)
@@ -1133,9 +1203,29 @@ async function main() {
       console.error(`⚠️  Could not save source health: ${err.message}`);
     }
   };
+  // Saved inbox jobs, compared with each complete board this run reads anyway.
+  let savedJobs = [];
+  if (!opts.dryRun) try { savedJobs = pendingOpenings(readFileSync(PIPELINE_PATH, 'utf-8')); } catch { /* no inbox yet */ }
+  const closedCheck = createClosedCheck(savedJobs, loadClosedOpenings(CLOSED_OPENINGS_PATH));
+  const recordClosed = () => {
+    if (!savedJobs.length) return null;
+    const { checked, newlyGone, state } = closedCheck.result(new Date().toISOString());
+    try { saveClosedOpenings(CLOSED_OPENINGS_PATH, state); } catch (err) {
+      console.error(`⚠️  Could not save which jobs are no longer listed: ${err.message}`);
+      return null;
+    }
+    return { checked, gone: newlyGone };
+  };
   let currentRotation = null; // position of the source still in progress
   let stopping = false;
   let finalizing = false;
+
+  const withoutCopies = (offers) => {
+    let history = '';
+    // A preview (Explore) shows what is live, whatever earlier scans saved.
+    if (!opts.includeSeen) try { history = readFileSync(SCAN_HISTORY_PATH, 'utf-8'); } catch { /* no history yet */ }
+    return dropCrossSourceCopies(offers, history);
+  };
 
   const persistOffers = async (offers) => {
     // appendToPipeline assumes the file exists (onboarding creates it) — cover fresh setups.
@@ -1172,14 +1262,15 @@ async function main() {
       process.stdout.on('error', () => {});
       process.stderr.on('error', () => {});
       try {
-        const kept = filterBlacklistedOffers(newOffers, blacklist, { includeBlacklisted: opts.includeBlacklisted })
-          .offers.filter((offer) => matchesQualificationFilter(offer, config?.qualification_filter));
+        const kept = withoutCopies(filterBlacklistedOffers(newOffers, blacklist, { includeBlacklisted: opts.includeBlacklisted })
+          .offers.filter((offer) => matchesQualificationFilter(offer, config?.qualification_filter)));
         let saved = false;
         if (opts.rotate && !opts.dryRun) {
           const reached = { ...rotation, ...currentRotation?.() };
           if (kept.length) { await persistOffers(kept); saved = true; }
           saveRotation(ROTATION_PATH, opts.rotate, reached);
           recordHealth(kept);
+          recordClosed();
         }
         const partial = kept.map((o) => ({
           company: o.company,
@@ -1227,6 +1318,10 @@ async function main() {
     savedAt: new Date().toISOString(),
   });
 
+  const allReviewed = loadReviewedEmployers();
+  const reviewedNames = new Map(Object.entries(allReviewed)
+    .flatMap(([source, rows]) => rows.map((row) => [`${source}:${boardId(row.board)}`, row.name])));
+
   // Per-job filter chain, shared by the parallel sweep, the truncation retry
   // pass (workday), and date enrichment (icims). Closure over the filters and
   // counters so both passes update the same run totals.
@@ -1254,6 +1349,9 @@ async function main() {
       if (dateClass === 'undated' && provider.enrichDate
           && titleFilter(job.title, companySlug) && locationFilter(job.location, job.url, job.title)) {
         try { await provider.enrichDate(job, ctx); } catch { /* stays undated */ }
+        // An iCIMS posting names a legal entity ("Example Administrative Services LLC");
+        // a reviewed employer keeps the name people know.
+        job.company = reviewedNames.get(`${sourceName}:${boardId(companySlug)}`) ?? job.company;
         if (!shouldContinue()) return;
         if (job.closed) continue; // the detail record says it is no longer open
         dateClass = classifyPostingDate(job, cutoff);
@@ -1276,7 +1374,6 @@ async function main() {
   // Run-level, because resolverOutage below is per-source and long out of
   // scope by the time the checkpoint's fate is decided at the end of main().
   let stoppedByOutage = false;
-  const allReviewed = loadReviewedEmployers();
   const employersChecked = [];
   const employersSilent = new Set();
 
@@ -1306,7 +1403,12 @@ async function main() {
     // the directory below, so they are neither read twice nor part of its place.
     const pinned = reviewedEntries(reviewed, source.toEntry);
     const pinnedIds = new Set((reviewed || []).map((row) => boardId(row.board)));
-    const directory = pinned.length ? list.filter((raw) => !pinnedIds.has(boardId(raw))) : list;
+    // Reposters are left out here, not in toEntry: their saved jobs are still rechecked.
+    const directory = uniqueBoards(
+      list.filter((raw) => !pinnedIds.has(boardId(raw)) && !source.reposters?.has(boardId(raw))),
+      source.toEntry,
+      pinned.map((entry) => entry.careers_url),
+    );
     if (opts.rotate) {
       // Unusable directory rows are removed first: counted against the limit, a
       // long run of them (see WORKDAY_JUNK_TENANT_RE) would leave empty scans.
@@ -1381,6 +1483,7 @@ async function main() {
         const listed = await withTimeout((async () => {
           const jobs = await source.provider.fetch(entry, ctx);
           recordBoardResult(deadBoards, name, deadBoard, 200);
+          closedCheck.read(name, entry.slug ?? entry.name, entry.name, jobs);
           if (source.emptyIsNoAnswer && !jobs.length && idx < pinned.length) employersSilent.add(entry.name);
           consecutiveResolverFailures = 0;
           // Only 'transient' is worth a sequential retry — 'structural' means
@@ -1562,12 +1665,45 @@ async function main() {
     }
   }
 
+  // ── Saved jobs whose board was not in this run's slice ─────────────
+  // Scheduled runs only: a manual sweep without a limit reads every board anyway.
+  if (opts.rotate && !stoppedByOutage && !stopping) {
+    const boards = closedCheck.unread(opts.ats.filter((ats) => SOURCES[ats] && !ASKED_ONE_BY_ONE.includes(ats)), RECHECK_BOARDS_PER_RUN);
+    await parallelEach(boards, SINGLE_HOST_CONCURRENCY, async ({ source, board }) => {
+      const entry = SOURCES[source].toEntry(board);
+      try {
+        if (!entry) throw new Error('unusable board name');
+        const jobs = await withTimeout(SOURCES[source].provider.fetch(entry, ctx), COMPANY_TIMEOUT_MS, `${source}/${board} (saved jobs)`);
+        closedCheck.read(source, board, entry.name, jobs);
+      } catch (err) {
+        closedCheck.failed(source, board);
+        if (opts.verbose) console.error(`  ✗ ${source}/${board} (saved jobs): ${err.message}`);
+      }
+    }, null, () => stopping);
+
+    const sites = new Map(); // one look per careers site, however many saved jobs it has
+    const siteAnswers = (site) => {
+      if (!sites.has(site)) {
+        sites.set(site, withTimeout(workday.fetch({ name: site, careers_url: site }, { ...ctx, maxPages: 1 }), COMPANY_TIMEOUT_MS, `${site} (saved jobs)`)
+          .then((jobs) => jobs.length > 0, () => false));
+      }
+      return sites.get(site);
+    };
+    const postings = closedCheck.unread(opts.ats.filter((ats) => ASKED_ONE_BY_ONE.includes(ats)), RECHECK_POSTINGS_PER_RUN);
+    await parallelEach(postings, SINGLE_HOST_CONCURRENCY, async ({ id }) => {
+      closedCheck.posting(id, await openingListed(id, siteAnswers));
+    }, null, () => stopping);
+  }
+
   if (stopping) return;
   finalizing = true;
   const blacklistResult = filterBlacklistedOffers(newOffers, blacklist, { includeBlacklisted: opts.includeBlacklisted });
   let offers = blacklistResult.offers.filter(offer => matchesQualificationFilter(offer, config?.qualification_filter));
   const droppedQualification = blacklistResult.offers.length - offers.length;
   if (offers.length && opts.liveness) offers = await filterLive(offers);
+  const beforeCopies = offers.length;
+  offers = withoutCopies(offers);
+  const droppedCopies = beforeCopies - offers.length;
   offers.sort((a, b) => (b.postedAt || 0) - (a.postedAt || 0));
 
   printScanSummaryHeader('Reverse ATS Scan', date, log);
@@ -1600,6 +1736,7 @@ async function main() {
   if (opts.usEmployers) log(`US employers:       ${employersChecked.length} reviewed employers checked${employersSilent.size ? `; no answer from ${[...employersSilent].join(', ')}` : ''}`);
   if (droppedContent) log(`Content-filtered:   ${droppedContent}`);
   if (droppedQualification) log(`Outside filters:    ${droppedQualification} (location, employment, sponsorship or clearance)`);
+  if (droppedCopies) log(`Same job elsewhere: ${droppedCopies} (already shown from another source)`);
   log(`New matches:        ${offers.length}`);
 
   if (offers.length) {
@@ -1643,6 +1780,8 @@ async function main() {
   // where it was, so the same companies are visited again.
   if (opts.rotate && !opts.dryRun) saveRotation(ROTATION_PATH, opts.rotate, rotation);
   recordHealth(offers);
+  const savedCheck = recordClosed();
+  if (savedCheck?.gone) log(`\nSaved jobs no longer listed by the employer: ${savedCheck.gone}`);
 
   // Sweep completed — the checkpoint's job is done. A run the breaker stopped
   // did NOT complete: deleting here would destroy the resume point the outage
@@ -1669,11 +1808,13 @@ async function main() {
       datasetStatus,
       ...(opts.rotate ? { rotation: Object.fromEntries(Object.entries(rotation).map(([ats, p]) => [ats, { next: p.next, total: p.total, held: p.holds > 0, retry: p.retry.length }])) } : {}),
       ...(opts.usEmployers ? { usEmployers: { checked: employersChecked.length, noAnswer: [...employersSilent] } } : {}),
+      ...(savedCheck ? { savedJobs: savedCheck } : {}),
       postingsKept: offers.length,
       postingsDroppedNoDate: droppedNoDate,
       postingsFilteredBlacklist: blacklistResult.filteredBlacklist,
       postingsAnnotatedBlacklisted: blacklistResult.annotatedBlacklisted,
       postingsDroppedContent: droppedContent,
+      postingsDroppedCopies: droppedCopies,
       unreachableBoards: totalErrors,
       retiredBoardsSkipped: totalRetiredBoardsSkipped,
       cappedBoards,

@@ -159,6 +159,12 @@ function employersNote(employers) {
   return ` Checked ${checked} well-known US employers${silent.length ? `; no answer from ${firstNames(silent)}` : ""}.`;
 }
 
+/** Saved inbox jobs that this scan found to be taken down. */
+function closedNote(savedJobs) {
+  const gone = Number(savedJobs?.gone) || 0;
+  return gone > 0 ? ` ${gone} saved job${gone === 1 ? " is" : "s are"} no longer listed by the employer.` : "";
+}
+
 /** The portals scanner prints its counts as text and exits 0 even when offline. */
 function portalsCoverage(stdout) {
   const count = (label) => Number(stdout.match(new RegExp(`^${label}:\\s*(\\d+)`, "m"))?.[1]) || 0;
@@ -196,7 +202,7 @@ export function scanCoverage(engine, stdout) {
     return { failure: `Scan stopped early: ${unreachable} job boards could not be reached.`, note: "" };
   }
   const reached = unreachable > 0 ? ` ${unreachable} of ${scanned} job boards could not be reached.` : "";
-  return { failure: null, note: reached + employersNote(result?.usEmployers) + rotationNote(result?.rotation) };
+  return { failure: null, note: reached + employersNote(result?.usEmployers) + closedNote(result?.savedJobs) + rotationNote(result?.rotation) };
 }
 
 function writeJobPortals(root, job) {

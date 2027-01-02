@@ -159,6 +159,43 @@ async function fetchSmartRecruitersSnapshot({ url, apiUrl, parts }, options) {
     sha256: createHash('sha256').update(jd).digest('hex') });
 }
 
+// A Rippling record has no open/closed field. Its place on the employer's own current
+// public board is the evidence that it is live, so both must name the same posting.
+async function ripplingPosting(value) {
+  const url = postingUrl(value);
+  if (url.hostname !== 'ats.rippling.com') return null;
+  const { ripplingPosting: resolve } = await postingCore('providers/rippling.mjs');
+  const posting = resolve(url.href);
+  return posting && { url, resolve, ...posting };
+}
+
+async function fetchRipplingSnapshot({ url, resolve, slug, id, listUrl, detailUrl }, options) {
+  const stage = 'rippling_detail', started = Date.now();
+  let board, posting;
+  try {
+    board = JSON.parse(await retrievePosting(listUrl, { ...options, jsonOnly: true }));
+    const timeoutMs = (options?.timeoutMs ?? 15_000) - (Date.now() - started);
+    if (timeoutMs <= 0) throw failure('timeout');
+    posting = JSON.parse(await retrievePosting(detailUrl, { ...options, timeoutMs, jsonOnly: true }));
+  } catch (error) { throw stagedFailure(error, stage); }
+  const title = text(posting?.name), company = text(posting?.companyName);
+  const listed = (Array.isArray(board?.items) ? board.items : []).some(item => {
+    const entry = resolve(item?.url);
+    return entry?.id === id && entry.slug === slug && text(item.name) === title;
+  });
+  if (!title || !company || posting.uuid !== id) throw failure('identity_mismatch', stage);
+  const description = [text(posting.description?.role), text(posting.description?.company)].filter(Boolean).join('\n\n');
+  await requireOpenDescription(listed, description, url, stage);
+  if (options?.signal?.aborted) throw failure('cancelled', stage);
+  // Only what describes the job: the rest is the application form and board styling.
+  const { workLocations, employmentType, createdOn, payRangeDetails } = posting;
+  const jd = JSON.stringify({ title, company, department: posting.department?.name, workLocations, employmentType: employmentType?.id ?? employmentType?.label,
+    createdOn, payRangeDetails, jobLocation: posting.jsonLd?.jobLocation, applicantLocationRequirements: posting.jsonLd?.applicantLocationRequirements, description }, null, 2);
+  return Object.freeze({ url: url.href, title, company, text: jd,
+    verification: 'rippling_listed_detail_verified; eligibility and role-specific sponsorship not confirmed',
+    sha256: createHash('sha256').update(jd).digest('hex') });
+}
+
 // Only a record the source marks open, with a real description that does not
 // itself say the job is closed, is evidence of a live posting.
 async function requireOpenDescription(open, description, source, stage) {
@@ -289,10 +326,11 @@ const isBlankShell = (html, decodeEntities) =>
 
 export async function fetchPostingSnapshot(url, options) {
   const started = Date.now();
-  let body, snapshot, bamboo, smart;
-  try { bamboo = bambooPosting(url); smart = await smartRecruitersPosting(url); } catch (error) { throw stagedFailure(error, 'page'); }
+  let body, snapshot, bamboo, smart, rippling;
+  try { bamboo = bambooPosting(url); smart = await smartRecruitersPosting(url); rippling = await ripplingPosting(url); } catch (error) { throw stagedFailure(error, 'page'); }
   if (bamboo) return fetchBambooSnapshot(bamboo, options);
   if (smart) return fetchSmartRecruitersSnapshot(smart, options);
+  if (rippling) return fetchRipplingSnapshot(rippling, options);
   try {
     body = await retrievePosting(retrievalUrl(url), options);
     snapshot = parsePosting(body, url);
