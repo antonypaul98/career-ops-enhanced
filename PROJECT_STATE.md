@@ -247,6 +247,12 @@ Every commit of these is on main, so they can be closed without losing work:
   liveness check already treat that as closed. Such roles are no longer offered, and a
   saved one moves to "no longer listed". A role without the mark is kept. Synthetic data only.
 
+## Saved-scan lock on Windows
+
+- A saved scan could stop with "EPERM" when two processes used the scan list at once: Windows
+  answers that for a lock folder still being removed. It now waits, as the core locks do. Found
+  by a failed Windows check on #114. A refusal that lasts is still reported.
+
 ## Version label
 
 - The version and commit in the corner label and in bug reports are now fixed when the

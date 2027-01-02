@@ -466,6 +466,29 @@ test("concurrent real contenders never overlap while taking over or releasing a 
   }
 });
 
+for (const suffix of [".recovery.lock", ".lock"]) {
+  test(`a ${suffix} folder Windows is still removing counts as busy, not as an error`, async () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "career-ops-scheduled-eperm-"));
+    const resource = path.join(temp, "resource");
+    const mkdir = fs.mkdirSync;
+    let refusals = 2;
+    fs.mkdirSync = (dir, ...rest) => {
+      if (dir === resource + suffix && refusals-- > 0) throw Object.assign(new Error("EPERM: operation not permitted, mkdir"), { code: "EPERM" });
+      return mkdir(dir, ...rest);
+    };
+    try {
+      assert.equal(await withResourceLock(resource, async () => "entered", { retryMs: 1 }), "entered");
+      assert.deepEqual(fs.readdirSync(temp), []);
+      // One that never clears is a real permission problem, and says so.
+      refusals = Infinity;
+      await assert.rejects(withResourceLock(resource, async () => "entered", { retryMs: 1, timeoutMs: 20 }), { code: "EPERM" });
+    } finally {
+      fs.mkdirSync = mkdir;
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  });
+}
+
 test("a worker crash after a persisted claim leaves the queue recoverable", async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "career-ops-scheduled-claim-crash-"));
   const storePath = path.join(temp, "scheduled-jobs.json");
