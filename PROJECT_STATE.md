@@ -1,6 +1,6 @@
 # Enhanced Career Ops — current state
 
-Repository: `antonypaul98/career-ops-enhanced`. Updated 2027-01-01. Live GitHub
+Repository: `antonypaul98/career-ops-enhanced`. Updated 2027-01-02. Live GitHub
 overrides this file.
 
 ## Baseline
@@ -40,6 +40,21 @@ Every commit of these is on main, so they can be closed without losing work:
   When only some fail, the message counts them and names up to five.
 - Explore does not rotate: it already samples companies at random.
 - Tested with synthetic directories only. Live boards and the Mac are unverified.
+
+## Keywords from the user's own roles
+
+- The filter form (Explore, new and edited scheduled scans) offers the target roles in
+  `config/profile.yml` as keywords, with Undo. Nothing is saved until the user saves. A
+  scheduled scan that still runs on the starter list says so on its card.
+- "Senior Platform Engineer" becomes `Platform + Engineer`: the level is left out, and for
+  engineers, developers, architects and scientists the words may be in any order. Spelling
+  variants (ML / Machine Learning) are added, never new skills. Rule: `web/src/lib/role-keywords.mjs`.
+- Archetypes left over from the example profile are ignored here. The title-fit chip and the
+  Explore fallback for an empty `portals.yml` still read them.
+- The form names an excluded word that hides a target role ("Java" and "Java Developer").
+- `web/src/lib/title-keywords.mjs` is a byte-for-byte copy of the scanner's matcher, and the
+  "matched" word on a result now follows it.
+- Checked in a real browser with a synthetic profile. Not tried on the Mac's saved scan.
 
 ## Well-known US employers
 
@@ -232,21 +247,18 @@ Every commit of these is on main, so they can be closed without losing work:
   liveness check already treat that as closed. Such roles are no longer offered, and a
   saved one moves to "no longer listed". A role without the mark is kept. Synthetic data only.
 
+## Saved-scan lock on Windows
+
+- A saved scan could stop with "EPERM" when two processes used the scan list at once: Windows
+  answers that for a lock folder still being removed. It now waits, as the core locks do. Found
+  by a failed Windows check on #114. A refusal that lasts is still reported.
+
 ## Version label
 
 - The version and commit in the corner label and in bug reports are now fixed when the
   app is built. Before, they were read from the checkout on every request, so after an
   update without a rebuild they named code that was not running.
 - `coreVersion` is still read live, because the core scripts run from the checkout.
-
-## Waiting branches
-
-- GitHub's macOS test machines were short on 2027-01-01 (#109 needed 10 attempts), so finished
-  work was stacked, each branch holding the one before it. In order: `fix/same-job-two-sources`,
-  `feat/rippling-source`, `feat/closed-saved-smartrecruiters`, `fix/us-only-place-lists`,
-  `fix/greenhouse-ashby-real-jobs`, `feat/47-more-us-employers` (all end in `-20270101`),
-  then `feat/lever-us-employers-20270102`, then `feat/icims-once-20270102`. If one is not on main yet, open or rerun its PR before starting new work.
-  Merging a later one also lands the earlier ones.
 
 ## Next
 
@@ -267,7 +279,10 @@ Every commit of these is on main, so they can be closed without losing work:
 4. After a first scheduled scan on the Mac, open Portals, see which well-known employers
    did not answer and fix or drop those rows. Then add the ones listed as left out.
 5. Confirm the list above on the Mac.
-6. Open one closed SmartRecruiters job's public record
+6. Make the title-fit chip and the Explore fallback ignore example archetypes too
+   (`profileTargetKeywords`, mirrored in `providers/_profile-keywords.mjs`), and offer a US
+   starting list for Exclude, which still holds German student terms.
+7. Open one closed SmartRecruiters job's public record
    (`api.smartrecruiters.com/v1/companies/<company>/postings/<id>`). If it answers "not
    found", treat that as closed too, under the same guard as Workday in `openingListed`.
 

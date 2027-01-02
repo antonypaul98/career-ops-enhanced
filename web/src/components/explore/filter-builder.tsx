@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { X, Ban, Clock, MapPin, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { ProfileKeywords } from "./profile-keywords";
 import { ATS_LABEL, ATS_SOURCES, cleanChips, type AtsSource, type ExploreFilters, type EmploymentKind } from "@/lib/explore";
 
 const RECENCY = [
@@ -111,6 +112,7 @@ export function FilterBuilder({
   seededFrom?: string[];
 }) {
   const [advanced, setAdvanced] = useState(false);
+  const [fromProfile, setFromProfile] = useState(false);
   const set = (patch: Partial<ExploreFilters>) => onChange({ ...filters, ...patch });
   const toggleEmployment = (kind: EmploymentKind) => {
     const kinds = filters.employmentTypes;
@@ -129,9 +131,10 @@ export function FilterBuilder({
       <div>
         <Label hint={filters.positive.length === 0 ? "empty = every fresh posting" : undefined}>Roles to find</Label>
         <KeywordField values={filters.positive} tone="inc" placeholder="AI platform, ML infrastructure, staff engineer…" onChange={(v) => set({ positive: v })} />
-        {seededFrom.length > 0 && filters.positive.length > 0 && (
+        {!fromProfile && seededFrom.length > 0 && filters.positive.length > 0 && (
           <p className="mt-1 text-[11px] text-faint">Seeded from your {seededFrom.join(" + ")} — edit freely.</p>
         )}
+        <ProfileKeywords positive={filters.positive} negative={filters.negative} onUse={(v, own) => { setFromProfile(own); set({ positive: v }); }} />
       </div>
 
       <div>

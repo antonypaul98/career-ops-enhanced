@@ -73,7 +73,7 @@ export type DiscoveredOffer = {
   postedAt: string;
   ats: string;
   source: string;
-  /** which positive keyword matched the title (transparency, e.g. "ai" in "Nail") */
+  /** which positive keyword matched the title by the scanner's own rule */
   matchedKeyword?: string;
   /** Evidence-derived preview classification; unknown is never marketed as C2C. */
   employmentType?: EmploymentKind;

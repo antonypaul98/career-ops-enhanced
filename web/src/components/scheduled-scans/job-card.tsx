@@ -8,12 +8,15 @@ import { instrumentSerif } from "@/lib/fonts";
 
 export function JobCard({
   job,
+  starterKeywords,
   onToggleStatus,
   onEdit,
   onDelete,
   onRunFinished,
 }: {
   job: ScheduledJob;
+  /** True when this scan still searches with the list the app ships with. */
+  starterKeywords: boolean;
   onToggleStatus: (id: string, currentStatus: string) => void;
   onEdit: (job: ScheduledJob) => void;
   onDelete: (id: string) => void;
@@ -162,6 +165,15 @@ export function JobCard({
               </span>
             ))}
           </div>
+        )}
+
+        {starterKeywords && (
+          <p className="text-[12px] text-amber-700 dark:text-amber-300">
+            Searching with the app&apos;s starter keywords, not your own roles.{" "}
+            <button type="button" onClick={() => onEdit(job)} className="font-medium underline underline-offset-2 max-sm:min-h-[44px]">
+              Change keywords
+            </button>
+          </p>
         )}
 
         {/* Last Run & Status Message */}

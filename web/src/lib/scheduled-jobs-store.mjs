@@ -135,6 +135,15 @@ export function readLockStatus(resourcePath, options = {}) {
   }
 }
 
+// Windows answers EPERM/EACCES, not EEXIST, for a directory another process is
+// still removing. That is a busy lock, as in core pipeline-lock.mjs. When it
+// lasts until the deadline it is a real permission problem and is reported as one.
+const midRemoval = (error) => ["EPERM", "EACCES"].includes(error?.code);
+
+function lockTimeout(resourcePath, error) {
+  return midRemoval(error) ? error : new Error(`scheduled-jobs lock timeout: ${resourcePath}`);
+}
+
 function takeOverStaleLock(lockDir) {
   const quarantine = `${lockDir}.recovery-${process.pid}-${randomUUID()}`;
   try {
@@ -142,7 +151,7 @@ function takeOverStaleLock(lockDir) {
     // read, this fails instead of recursively deleting its live lock.
     fs.renameSync(lockDir, quarantine);
   } catch (error) {
-    if (["ENOENT", "EEXIST", "ENOTEMPTY"].includes(error?.code)) return false;
+    if (["ENOENT", "EEXIST", "ENOTEMPTY", "EPERM", "EACCES", "EBUSY"].includes(error?.code)) return false;
     throw error;
   }
   const movedOwner = readOwner(quarantine);
@@ -174,17 +183,14 @@ async function withRecoveryGuard(resourcePath, options, fn) {
       fs.writeFileSync(path.join(guardDir, "owner.json"), JSON.stringify({ pid: process.pid, token, startedAt: new Date().toISOString() }), "utf8");
       break;
     } catch (error) {
-      if (error?.code !== "EEXIST") {
+      if (created || (error?.code !== "EEXIST" && !midRemoval(error))) {
         if (created) {
           try { fs.rmSync(guardDir, { recursive: true, force: true }); } catch { /* best effort */ }
         }
         throw error;
       }
-      if (readLockStatus(`${resourcePath}.recovery`, { staleMs }).stale) {
-        takeOverStaleLock(guardDir);
-        continue;
-      }
-      if (Date.now() >= deadline) throw new Error(`scheduled-jobs lock timeout: ${resourcePath}`);
+      if (error.code === "EEXIST" && readLockStatus(`${resourcePath}.recovery`, { staleMs }).stale && takeOverStaleLock(guardDir)) continue;
+      if (Date.now() >= deadline) throw lockTimeout(resourcePath, error);
       await new Promise((resolve) => setTimeout(resolve, retryMs));
     }
   }
@@ -207,6 +213,7 @@ async function acquireResourceLock(resourcePath, options = {}) {
 
   fs.mkdirSync(path.dirname(lockDir), { recursive: true });
 
+  let busy;
   for (;;) {
     const acquired = await withRecoveryGuard(resourcePath, options, () => {
       let created = false;
@@ -220,18 +227,19 @@ async function acquireResourceLock(resourcePath, options = {}) {
         );
         return true;
       } catch (error) {
-        if (error?.code !== "EEXIST") {
+        if (created || (error?.code !== "EEXIST" && !midRemoval(error))) {
           if (created) {
             try { fs.rmSync(lockDir, { recursive: true, force: true }); } catch { /* best effort */ }
           }
           throw error;
         }
-        if (readLockStatus(resourcePath, { staleMs }).stale) takeOverStaleLock(lockDir);
+        busy = error;
+        if (error.code === "EEXIST" && readLockStatus(resourcePath, { staleMs }).stale) takeOverStaleLock(lockDir);
         return false;
       }
     });
     if (acquired) break;
-    if (Date.now() >= deadline) throw new Error(`scheduled-jobs lock timeout: ${resourcePath}`);
+    if (Date.now() >= deadline) throw lockTimeout(resourcePath, busy);
     await new Promise((resolve) => setTimeout(resolve, retryMs));
   }
 
