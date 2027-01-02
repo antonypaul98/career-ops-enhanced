@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { ExampleProfileNotice } from "@/components/example-profile-notice";
 import { ResumeReview } from "@/components/cv/resume-review";
 
 export function CvEditor() {
@@ -80,6 +81,7 @@ export function CvEditor() {
       </div>
 
       {saveError && <p role="alert" className="mt-4 text-sm text-rose-600 dark:text-rose-400">{saveError}</p>}
+      <ExampleProfileNotice className="mt-6" />
       {loaded && exists && <ResumeReview version={version} dirty={dirty} />}
 
       {!loaded ? (

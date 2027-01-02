@@ -15,6 +15,7 @@ import dotenv from 'dotenv';
 import { discoverPlugins, pluginRoots, pluginStatus } from './plugins/_engine.mjs';
 import { getCareerOpsRoot } from './path-resolver.mjs';
 import { validateProfile, EXAMPLE_PATH } from './validate-profile.mjs';
+import { exampleLeftovers } from './lib/example-profile.mjs';
 import { resolveExtractorMode } from './browser-extract.mjs';
 import { parseConfigByExtension } from './jsonc-parse.mjs';
 import { validateFlags } from './lib/cli-flags.mjs';
@@ -842,7 +843,27 @@ function unpersonalizedFiles(root) {
       });
     }
   }
+  const borrowed = profileExampleValues(root);
+  if (borrowed.length > 0) {
+    const sure = borrowed.find((entry) => entry.sure);
+    out.push({
+      path: 'config/profile.yml',
+      reason: `still has ${borrowed.length} value${borrowed.length === 1 ? '' : 's'} of the example person (e.g. ${sure.label}: ${sure.value})`,
+      impact: 'scores and application answers treat them as yours',
+    });
+  }
   return out;
+}
+
+// profile.yml values that are still the ones config/profile.example.yml ships.
+// Unreadable or malformed files are checkProfileShape's job.
+function profileExampleValues(root) {
+  try {
+    const profilePath = process.env.CAREER_OPS_PROFILE || join(root, 'config', 'profile.yml');
+    return exampleLeftovers(yaml.load(readFileSync(profilePath, 'utf-8')), yaml.load(readFileSync(EXAMPLE_PATH, 'utf-8')));
+  } catch {
+    return [];
+  }
 }
 
 function checkPersonalization(root) {

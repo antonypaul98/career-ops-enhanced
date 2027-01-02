@@ -6,6 +6,7 @@ import { careerOpsRoot, rootScript } from "@/lib/career-ops";
 import { writeTempPortals, cleanupTempPortals } from "./portals";
 import { profileTargetKeywords } from "@/lib/profile-keywords.mjs";
 import { matchedKeyword } from "@/lib/role-keywords.mjs";
+import { ownProfile } from "@/lib/core/own-profile";
 import { titleFit } from "@/lib/title-fit.mjs";
 import { resolveScanTimeoutMs, scanTimeoutMessage } from "./scan-timeout.mjs";
 import { ATS_LABEL, ATS_SOURCES, DEFAULT_ATS, type AtsSource, type DiscoveredOffer, type ExploreFilters, type FitBand, type ScanEvent } from "@/lib/explore";
@@ -49,12 +50,7 @@ const SUMMARY_RE = /New matches:\s+(\d+)/;
  * never feeds filtering, ordering, or the summary counts.
  */
 function loadProfileTargets(): string[] {
-  try {
-    const doc = yaml.load(fs.readFileSync(path.join(careerOpsRoot(), "config", "profile.yml"), "utf8"));
-    return profileTargetKeywords(doc && typeof doc === "object" ? (doc as Record<string, unknown>) : null);
-  } catch {
-    return [];
-  }
+  return profileTargetKeywords(ownProfile());
 }
 
 /** Spread-in helper: {} when there is no band (keeps `fit` truly absent rather

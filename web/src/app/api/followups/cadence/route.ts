@@ -5,6 +5,7 @@ import * as yaml from "js-yaml";
 import { careerOpsRoot, rootScript } from "@/lib/career-ops";
 import { atomicWriteWithBackup } from "@/lib/core/safe-write";
 import { isMapping } from "@/lib/portals-config.mjs";
+import { starterProfile } from "@/lib/example-profile.mjs";
 import { PROFILE_CADENCE_KEYS, type ProfileCadenceKey } from "@/lib/followups";
 
 export const runtime = "nodejs";
@@ -114,10 +115,9 @@ export async function POST(req: Request) {
   const file = path.join(root, "config", "profile.yml");
   let base: Record<string, unknown> = {};
   if (!fs.existsSync(file)) {
-    // First create: seed from the example so we never leave a cadence-only profile.
+    // First create: start from the example's app settings, never its example person.
     try {
-      const seeded = yaml.load(fs.readFileSync(path.join(root, "config", "profile.example.yml"), "utf8"));
-      base = isObj(seeded) ? seeded : {};
+      base = starterProfile(yaml.load(fs.readFileSync(path.join(root, "config", "profile.example.yml"), "utf8")));
     } catch {
       base = {};
     }

@@ -49,12 +49,26 @@ Every commit of these is on main, so they can be closed without losing work:
 - "Senior Platform Engineer" becomes `Platform + Engineer`: the level is left out, and for
   engineers, developers, architects and scientists the words may be in any order. Spelling
   variants (ML / Machine Learning) are added, never new skills. Rule: `web/src/lib/role-keywords.mjs`.
-- Archetypes left over from the example profile are ignored here. The title-fit chip and the
-  Explore fallback for an empty `portals.yml` still read them.
+- Archetypes left over from the example profile are ignored here, by the title-fit chip and by
+  the Explore fallback for an empty `portals.yml`.
 - The form names an excluded word that hides a target role ("Java" and "Java Developer").
 - `web/src/lib/title-keywords.mjs` is a byte-for-byte copy of the scanner's matcher, and the
   "matched" word on a result now follows it.
 - Checked in a real browser with a synthetic profile. Not tried on the Mac's saved scan.
+
+## The example person in the user's profile
+
+- The dashboard's first profile save started from `config/profile.example.yml`, so up to 29
+  values of its example person (phone, links, career story, pay, "No sponsorship needed")
+  stayed in the user's file, and the phone and links printed on tailored résumés. A new
+  profile now takes only the app settings (language, spend tier, CV format).
+- Profiles that already have them: Today and CV list the values and remove the ones the user
+  leaves ticked, after a backup. Nothing is changed without that click. `doctor.mjs` names
+  them too. Résumés leave such contact details out either way.
+- Shown only when at least one value can only be the example person's, so a user who merely
+  shares "United States" is never asked. Rule: `lib/example-profile.mjs`, copied to `web/src/lib`.
+- Scores and application answers still read the file as it is until the user removes them.
+  Whether the user's own profile on the Mac is affected is unknown.
 
 ## Well-known US employers
 
@@ -279,9 +293,10 @@ Every commit of these is on main, so they can be closed without losing work:
 4. After a first scheduled scan on the Mac, open Portals, see which well-known employers
    did not answer and fix or drop those rows. Then add the ones listed as left out.
 5. Confirm the list above on the Mac.
-6. Make the title-fit chip and the Explore fallback ignore example archetypes too
-   (`profileTargetKeywords`, mirrored in `providers/_profile-keywords.mjs`), and offer a US
-   starting list for Exclude, which still holds German student terms.
+6. Let the dashboard save phone, links, visa status and work authorization: the assistant's
+   `setProfile` covers only name, email, location, roles and pay, so the rest needs hand-editing
+   `config/profile.yml`. Then offer a US starting list for Exclude, which still holds German
+   student terms, and ignore the example archetypes in `providers/_profile-keywords.mjs`.
 7. Open one closed SmartRecruiters job's public record
    (`api.smartrecruiters.com/v1/companies/<company>/postings/<id>`). If it answers "not
    found", treat that as closed too, under the same guard as Workday in `openingListed`.
