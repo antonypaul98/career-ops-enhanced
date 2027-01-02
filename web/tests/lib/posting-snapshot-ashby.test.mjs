@@ -148,8 +148,10 @@ test('page and board share the original byte budget', async () => {
 });
 
 test('page and board share the deadline, with cancellation and no subsequent request', async () => {
+  // Wide enough for a slow runner: Windows timers tick every 15 ms or so, and the
+  // page must arrive before the deadline for the board to be asked at all.
   const timed = transport({ pageDelay: 20, hold: true });
-  await assert.rejects(fetchPostingSnapshot(url, { ...timed, timeoutMs: 35 }), /failed safely/);
+  await assert.rejects(fetchPostingSnapshot(url, { ...timed, timeoutMs: 1000 }), /failed safely/);
   assert.equal(timed.calls.length, 2);
   assert.equal(timed.calls[1].destroyed, true);
   const controller = new AbortController();
@@ -172,7 +174,7 @@ test('ordinary substantive pages retain their existing one-request behavior', as
 // Diagnostics use the same backend entry point as the dashboard. No real network.
 for (const [label, settings, stage, code, calls] of [
   ['page timeout', { holdPage: true, timeoutMs: 10 }, 'page', 'timeout', 1],
-  ['board timeout', { hold: true, timeoutMs: 50 }, 'ashby_board', 'timeout', 2],
+  ['board timeout', { hold: true, timeoutMs: 1000 }, 'ashby_board', 'timeout', 2],
   ['page 429', { pageStatus: 429 }, 'page', 'rate_limited', 1],
   ['board 429', { status: 429 }, 'ashby_board', 'rate_limited', 2],
   ['wrong requisition', { board: { jobs: [{ ...posting, id: 'other' }] } }, 'ashby_board', 'identity_mismatch', 2],
