@@ -5,6 +5,7 @@ import * as yaml from "js-yaml";
 import { careerOpsRoot, rootScript } from "@/lib/career-ops";
 import { writeTempPortals, cleanupTempPortals } from "./portals";
 import { profileTargetKeywords } from "@/lib/profile-keywords.mjs";
+import { matchedKeyword } from "@/lib/role-keywords.mjs";
 import { titleFit } from "@/lib/title-fit.mjs";
 import { resolveScanTimeoutMs, scanTimeoutMessage } from "./scan-timeout.mjs";
 import { ATS_LABEL, ATS_SOURCES, DEFAULT_ATS, type AtsSource, type DiscoveredOffer, type ExploreFilters, type FitBand, type ScanEvent } from "@/lib/explore";
@@ -40,12 +41,6 @@ const ATS_DONE_RE = /done \((\d+) unreachable boards skipped\)/;
 const COMPANIES_RE = /Companies scanned:\s+(\d+)/;
 const UNREACHABLE_RE = /Unreachable boards:\s+(\d+)/;
 const SUMMARY_RE = /New matches:\s+(\d+)/;
-
-function firstMatch(title: string, positives: string[]): string | undefined {
-  const lower = title.toLowerCase();
-  for (const k of positives) if (k && lower.includes(k.toLowerCase())) return k;
-  return undefined;
-}
 
 /**
  * Profile target roles for the free fit band (#3260), loaded ONCE per scan run
@@ -103,7 +98,7 @@ function ingestJsonOffer(
     employmentType: o.employmentType === "c2c" || o.employmentType === "full_time" ? o.employmentType : "unknown",
     sponsorship: o.sponsorship === "offered" || o.sponsorship === "not_offered" ? o.sponsorship : "unknown",
     clearance: o.clearance === "not_required" || o.clearance === "required" ? o.clearance : "unknown",
-    matchedKeyword: firstMatch(o.title, filters.positive),
+    matchedKeyword: matchedKeyword(o.title, filters.positive),
     ...fitField(o.title, roleTargets),
   };
   offers.push(offer);
@@ -316,7 +311,7 @@ function runScanner(
         const url = trimmed.split(/\s+/)[0];
         if (!seen.has(url) && matchesExploreQualifications({ ...pending, url, employmentType: "unknown" }, filters)) {
           seen.add(url);
-          const offer: DiscoveredOffer = { ...pending, url, matchedKeyword: firstMatch(pending.title, filters.positive), ...fitField(pending.title, roleTargets) };
+          const offer: DiscoveredOffer = { ...pending, url, matchedKeyword: matchedKeyword(pending.title, filters.positive), ...fitField(pending.title, roleTargets) };
           offers.push(offer);
           onEvent({ kind: "offer", offer });
         }

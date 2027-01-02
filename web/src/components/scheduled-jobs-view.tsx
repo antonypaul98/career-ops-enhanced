@@ -21,6 +21,7 @@ import { RunHistoryDrawer } from "./scheduled-scans/run-history-drawer";
 import type { ScheduledJob, JobRun } from "@/lib/scheduled-jobs";
 import { instrumentSerif } from "@/lib/fonts";
 import { updateScheduledJobRequest } from "@/lib/scheduled-job-client.mjs";
+import { usesStarterKeywords } from "@/lib/role-keywords.mjs";
 import { isSchedulerStatusPayload } from "@/lib/scheduled-scheduler-status.mjs";
 
 type Store = { jobs: ScheduledJob[]; runs: JobRun[] };
@@ -49,6 +50,7 @@ export function ScheduledJobsView() {
   const [editingJob, setEditingJob] = useState<ScheduledJob | null>(null);
   const [osRunning, setOsRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [starter, setStarter] = useState<string[]>([]);
 
   const loadData = async () => {
     setLoading(true);
@@ -76,6 +78,11 @@ export function ScheduledJobsView() {
 
   useEffect(() => {
     void loadData();
+    // Only a hint: without it the page works as before.
+    fetch("/api/profile/keywords", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => setStarter(Array.isArray(body?.starter) ? body.starter : []))
+      .catch(() => {});
   }, []);
 
   const handleToggleStatus = async (id: string, currentStatus: string) => {
@@ -308,6 +315,7 @@ export function ScheduledJobsView() {
             <JobCard
               key={job.id}
               job={job}
+              starterKeywords={usesStarterKeywords(job.filters?.positive, starter)}
               onToggleStatus={handleToggleStatus}
               onEdit={(j) => setEditingJob(j)}
               onDelete={handleDelete}
