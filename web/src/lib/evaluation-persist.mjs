@@ -1,4 +1,4 @@
-import { link, mkdir, open, unlink } from "node:fs/promises";
+import { link, lstat, mkdir, open, unlink } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -190,6 +190,14 @@ export async function persistEvaluation({ root, payload, today, postedAt, signal
       const merged = options.mergeFn
         ? await options.mergeFn({ root, signal })
         : await runScript(root, [path.join(root, "merge-tracker.mjs")], { ...options, signal });
+      // A merge that exits 0 may still have held this addition back: its sources
+      // changed while it waited, and another pending one merged. Only an addition
+      // that left the pending folder is in the tracker.
+      if (!options.mergeFn && await lstat(additionPath).then(() => true, () => false)) {
+        throw /Held back, NOT merged/.test(merged.stderr)
+          ? Object.assign(new Error("Candidate or evaluation sources changed during this run. Run the evaluation again."), { code: "EVALUATION_SOURCES_CHANGED" })
+          : new Error("the tracker was not updated. The report is kept; run node merge-tracker.mjs to see why.");
+      }
       return { num, reportRelative, additionPath, merged };
     } catch (error) {
       // A stale evaluation must never remain queued for a later merge. Remove
