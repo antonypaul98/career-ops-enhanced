@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 type Leftover = { id: string; label: string; value: string };
 
 /** Lists what the profile still holds from the example person, and removes what the user agrees to. */
-export function ExampleProfileNotice({ className = "mb-6" }: { className?: string }) {
+export function ExampleProfileNotice({ className = "mb-6", onRemoved }: { className?: string; onRemoved?: () => void }) {
   const [items, setItems] = useState<Leftover[]>([]);
   const [keep, setKeep] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -41,8 +41,9 @@ export function ExampleProfileNotice({ className = "mb-6" }: { className?: strin
       setDone(
         `Removed ${chosen.length} example ${chosen.length === 1 ? "entry" : "entries"} from your profile.` +
           (body.backup ? ` The earlier version is saved as config/${body.backup}.` : "") +
-          " The assistant can save your name, email, location, roles and pay. Add your phone, links and visa status in config/profile.yml.",
+          " Add your own under Your details on the Config page. The assistant can save your roles and pay.",
       );
+      onRemoved?.();
     } catch (e) {
       setError((e instanceof Error && e.message) || "Your profile could not be changed.");
     } finally {

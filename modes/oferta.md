@@ -110,12 +110,15 @@ After the Role Summary table, compare the candidate's work authorization against
 Rules (mirror the Geo-mismatch discipline):
 - Quote the JD **verbatim** — never paraphrase the sponsorship language.
 - A generic "must be authorized to work in {country}" where {country} **is** in `authorized_in` is ➖ Not needed, not ⛔.
+- `location.sponsorship_later_in` lists countries in `authorized_in` where the candidate can start now but will need an employer to sponsor them later (e.g. a US student or H-1B work permit). For a role there this rule replaces the tiers above: the JD offers sponsorship → ✅; the JD refuses it, or asks for authorization without sponsorship "now or in the future" → ⛔; the JD is silent, or only asks for current authorization → ⚠️ Unstated, never ➖.
 - If the profile has no `authorized_in`/`needs_sponsorship` keys and only the free-text `visa_status`, infer conservatively and default to ⚠️ Unstated rather than guessing a blocker.
 - **Scoring (aligns with `modes/_profile.md` "Your Location Policy"):** ✅ / ➖ / ⚠️ are score-neutral — do **not** apply a location or relocation penalty. Only ⛔ **No sponsorship** for a role the candidate cannot take from an authorized country is a genuine hard blocker: score location low and record it as a `hard_stop`.
 
 On a ⛔ determination, add exactly one flag line at the top of Block B in the report, quoting the evidence **verbatim**:
 
 `⛔ **No sponsorship:** JD states "{verbatim JD line}" and role is outside your authorized_in`
+
+For a country in `sponsorship_later_in`, end that line with `and you will need sponsorship there later` instead.
 
 The flag is additive only; ✅ / ➖ / ⚠️ emit no flag line.
 

@@ -88,6 +88,10 @@ location:
   # (modes/oferta.md → Block A "Work-authorization check"). Optional — omit or
   # leave [] if not applicable; the free-text visa_status above still applies.
   authorized_in: ["United States"]
+  # Countries in authorized_in where you can start now but will need an employer to
+  # sponsor you later (e.g. a US student work permit). A JD there that refuses
+  # sponsorship is then flagged. Optional.
+  # sponsorship_later_in: ["United States"]
   # true if you need visa sponsorship for roles OUTSIDE authorized_in. When a JD
   # explicitly states it will not sponsor, that is a hard blocker (see
   # modes/_profile.md "Your Location Policy"). Omit → treated as false.

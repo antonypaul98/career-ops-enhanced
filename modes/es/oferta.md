@@ -74,6 +74,8 @@ Comparar autorización de trabajo del candidato (`config/profile.yml` → `locat
 - ⚠️ **Unstated** — fuera de `authorized_in` y JD silenciosa sobre patrocinio. **NEUTRAL**.
 - ⛔ **No sponsorship** — JD indica explícitamente que no patrocinará y puesto fuera de `authorized_in`.
 
+`location.sponsorship_later_in` lista países de `authorized_in` donde el candidato puede empezar ya, pero necesitará patrocinio más adelante. Para un puesto allí, esta regla sustituye a los niveles anteriores: la JD ofrece patrocinio → ✅; lo niega, o exige autorización sin patrocinio «ahora o en el futuro» → ⛔; no dice nada, o solo pide autorización actual → ⚠️, nunca ➖. En ese ⛔, terminar el flag con `and you will need sponsorship there later`.
+
 Citar la JD **textualmente**. ✅/➖/⚠️ son neutrales para el score. Solo ⛔ es bloqueador duro: puntuar ubicación bajo y registrar como `hard_stop`. En caso de ⛔, flag al inicio del Bloque B: `⛔ **No sponsorship:** JD states "{línea textual}" and role is outside your authorized_in`
 
 ## Bloque B — Match con el CV
