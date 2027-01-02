@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, CircleHelp, Sparkles, ArrowRight } from "lucide-react";
+import { Bell, CircleHelp, Handshake, Sparkles, ArrowRight } from "lucide-react";
 import { instrumentSerif } from "@/lib/fonts";
 import { HeroGlow } from "@/components/hero-glow";
 import type { Application, InboxJob } from "@/lib/career-ops";
@@ -11,9 +11,11 @@ import type { DiscoveredOffer } from "@/lib/explore";
 import { DiscoveryCard } from "@/components/explore/discovery-card";
 import { FollowUpCard, type FollowUp } from "@/components/home/follow-up-card";
 import { DecisionCard } from "@/components/home/decision-card";
+import { LiveCard } from "@/components/home/live-card";
 import { QuickEvaluate } from "@/components/quick-evaluate";
 import { scoreNum } from "@/lib/format";
 import { pickAwaitingDecision } from "@/lib/home/awaiting.mjs";
+import { headlineParts, liveStage } from "@/lib/home/today-queue.mjs";
 
 // The retention "Today": a dual-loop action queue (the maintainer's
 // "N new matches this week · M follow-ups due"). SUPPLY loop = fresh free-scan
@@ -22,16 +24,19 @@ import { pickAwaitingDecision } from "@/lib/home/awaiting.mjs";
 // canonical files — every action dispatches a real registry action / route.
 export function TodayDashboard({
   applications,
+  live,
   inbox,
   inBetween,
 }: {
   applications: Application[];
+  live: Application[];
   inbox: Pick<InboxJob, "url" | "done">[];
   inBetween: boolean;
 }) {
   const [followups, setFollowups] = useState<FollowUp[]>([]);
   const [overdue, setOverdue] = useState(0);
   const [nextUpcoming, setNextUpcoming] = useState<FollowUp | null>(null);
+  const [followupState, setFollowupState] = useState<"loading" | "ready" | "failed">("loading");
   const [fresh, setFresh] = useState<DiscoveredOffer[]>([]);
   const [freshCount, setFreshCount] = useState(0);
   const router = useRouter();
@@ -41,6 +46,13 @@ export function TodayDashboard({
     fetch("/api/followups")
       .then((r) => r.json())
       .then((d) => {
+        // The route answers 200 with available:false when the calculator could
+        // not run. That is "unknown", never "nothing due".
+        if (d.available === false) {
+          setFollowupState("failed");
+          return;
+        }
+        setFollowupState("ready");
         // /api/followups already filters to urgency 'urgent'/'overdue' — due
         // now, never 'waiting'/'cold' (#86). Both count toward "due"; a
         // missing metadata.overdue must read as 0 due, never as "every entry
@@ -49,7 +61,7 @@ export function TodayDashboard({
         setOverdue((d.metadata?.overdue ?? 0) + (d.metadata?.urgent ?? 0));
         setNextUpcoming(d.nextUpcoming ?? null);
       })
-      .catch(() => {});
+      .catch(() => setFollowupState("failed"));
     fetch("/api/whats-new")
       .then((r) => r.json())
       .then((d) => {
@@ -79,8 +91,15 @@ export function TodayDashboard({
   // for why "first six in the array" was a bug waiting for #3529.
   const awaiting = useMemo(() => pickAwaitingDecision(applications, scoreNum), [applications]);
 
-  const newThisWeek = freshCount;
-  const allClear = newThisWeek === 0 && overdue === 0 && awaiting.length === 0;
+  const offers = useMemo(() => live.filter((a) => liveStage(a.status) === "OFFER").length, [live]);
+  const headline = headlineParts({
+    offers,
+    interviews: live.length - offers,
+    due: overdue,
+    awaiting: applications.length, // every undecided role, not only the cards shown
+    fresh: freshCount,
+  });
+  const allClear = headline.length === 0 && followupState === "ready";
   const inboxUrls = useMemo(() => new Set(inbox.map((j) => j.url)), [inbox]);
 
   return (
@@ -96,24 +115,19 @@ export function TodayDashboard({
           <h1 className={`${instrumentSerif.className} mt-3 text-4xl leading-[1.05] text-landing md:text-5xl`}>
             {allClear ? (
               <>You&apos;re all caught up.</>
+            ) : headline.length === 0 ? (
+              <>{followupState === "loading" ? "Checking what needs you…" : "Follow-ups could not be checked."}</>
             ) : (
-              <>
-                {newThisWeek > 0 && (
-                  <>
-                    <span className="text-brand tabular-nums">{newThisWeek}</span> new match{newThisWeek === 1 ? "" : "es"} this week
-                  </>
-                )}
-                {newThisWeek > 0 && overdue > 0 && <span className="text-faint"> · </span>}
-                {overdue > 0 && (
-                  <>
-                    <span className="text-brand tabular-nums">{overdue}</span> follow-up{overdue === 1 ? "" : "s"} due
-                  </>
-                )}
-              </>
+              headline.map((part, i) => (
+                <Fragment key={part.text}>
+                  {i > 0 && <span className="text-faint"> · </span>}
+                  <span className="text-brand tabular-nums">{part.count}</span> {part.text}
+                </Fragment>
+              ))
             )}
           </h1>
           <p className="mt-4 max-w-xl text-sm text-muted">
-            {allClear ? "I'll keep scanning the market in the background and surface anything that fits." : "Your action queue for today — discovery and follow-ups, in one place."}
+            {allClear ? "I'll keep scanning the market in the background and surface anything that fits." : "Your action queue for today, most urgent first."}
           </p>
           <div className="mt-6 flex flex-wrap gap-2.5">
             <Link href="/explore" className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-brand-foreground transition hover:bg-brand-200 max-sm:min-h-[44px]">
@@ -126,6 +140,24 @@ export function TodayDashboard({
           {inBetween && <QuickEvaluate />}
         </div>
       </section>
+
+      {/* Offers and interviews: the closest to a job, so they come first. */}
+      {live.length > 0 && (
+        <Section icon={Handshake} title="Offers and interviews" hint="Open a role to prepare or change its status">
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {live.map((a) => (
+              <LiveCard key={a.n} app={a} />
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {followupState === "failed" && (
+        <p role="alert" className="mt-10 rounded-xl border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm text-muted">
+          Your follow-ups could not be checked, so some may be due. Reload this page. If it happens again, run{" "}
+          <code className="font-mono text-foreground">node followup-cadence.mjs</code> in the Career Ops folder to see why.
+        </p>
+      )}
 
       {/* A. Follow-ups due (demand loop) */}
       {followups.length > 0 ? (
@@ -161,6 +193,11 @@ export function TodayDashboard({
               <DecisionCard key={a.n} app={a} />
             ))}
           </div>
+          {applications.length > awaiting.length && (
+            <Link href="/pipeline?tab=EVALUATED" className="mt-3 inline-flex items-center text-sm text-muted transition hover:text-brand max-sm:min-h-[44px]">
+              See all {applications.length} →
+            </Link>
+          )}
         </Section>
       )}
 

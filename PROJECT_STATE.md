@@ -100,6 +100,18 @@ Every commit of these is on main, so they can be closed without losing work:
 - Not covered: a job never scored has no tracker row, so it cannot be recorded yet; and
   correcting the day does not move a follow-up date that was already planned.
 
+## What Today shows
+
+- Today now lists open offers and running interviews first, each with its next step. Before, an
+  offer appeared nowhere, and Today could say "You're all caught up" to someone holding one.
+- The headline names every kind of item waiting. It was blank when only scored roles waited.
+  Rule: `web/src/lib/home/today-queue.mjs`.
+- If follow-ups cannot be read, Today says so instead of "all caught up". A Skip that was not
+  saved keeps the role and says why; before, the role vanished and came back later.
+- Checked in a real browser with synthetic data, not on the Mac.
+- Not covered: an answer-by date for an offer (none is stored), and a failed "new matches"
+  read is still silent.
+
 ## Scores use the user's own target roles
 
 - Scoring reads the "Your Target Roles" table in `modes/_profile.md`, which ships with the
@@ -357,7 +369,7 @@ Every commit of these is on main, so they can be closed without losing work:
    found", treat that as closed too, under the same guard as Workday in `openingListed`.
 9. Let the user record an application for an inbox job that was never scored, or for a job
    found elsewhere (a tracker row through `merge-tracker.mjs`, score "N/A").
-10. Show an open offer on Today: a row with status Offer appears in no section there.
+10. Let the user store an answer-by date for an offer, and show it on Today.
 
 ## Optional, needs a free key
 

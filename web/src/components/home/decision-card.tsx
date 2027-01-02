@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { CompanyLogo } from "@/components/company-logo";
 import { scoreNum, scoreTone } from "@/lib/format";
 import { companyPresentation } from "@/lib/company-presentation.mjs";
+import { saveStatus } from "@/lib/pipeline-status.mjs";
 import type { Application } from "@/lib/career-ops";
 
 // Awaiting-decision row: a scored role with no terminal status. Primary action
@@ -16,18 +17,21 @@ export function DecisionCard({ app }: { app: Application }) {
   const router = useRouter();
   const [busy, setBusy] = useState<"" | "Discarded">("");
   const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState("");
   const score = scoreNum(app.score);
   const tone = scoreTone(app.score);
   const company = companyPresentation(app);
 
   const setStatus = async (status: "Discarded") => {
     setBusy(status);
+    setError("");
     try {
-      await fetch("/api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n: app.n, status }) });
+      // Throws unless the save is confirmed: a refused skip must not hide the role.
+      await saveStatus(app.n, app.status, status);
       setDone(status);
       router.refresh();
-    } catch {
-      /* ignore */
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not skip this role. Please try again.");
     } finally {
       setBusy("");
     }
@@ -75,6 +79,7 @@ export function DecisionCard({ app }: { app: Application }) {
           Approval Center
         </Link>
       </div>
+      {error && <p role="alert" className="text-xs text-red-600">Not skipped. {error}</p>}
     </div>
   );
 }

@@ -15,7 +15,7 @@ export default function Home() {
   // before commitment. The full dashboard returns once they have a CV or any data.
   if (phase === "first-run") return <FirstRunHome />;
 
-  const { inbox, applications } = todaySnapshot(snapshot, scoreNum);
+  const { inbox, applications, live } = todaySnapshot(snapshot, scoreNum);
   // Established / in-between: the dual-loop retention dashboard. Show the setup
   // banner whenever ANY prereq is missing (mirrors the core doctor.mjs), so a
   // portals-missing user is nudged rather than told "all caught up".
@@ -26,7 +26,7 @@ export default function Home() {
         {onboardingNeeded && <OnboardingBanner />}
         <ExampleProfileNotice />
       </div>
-      <TodayDashboard applications={applications} inbox={inbox} inBetween={phase === "in-between"} />
+      <TodayDashboard applications={applications} live={live} inbox={inbox} inBetween={phase === "in-between"} />
     </>
   );
 }

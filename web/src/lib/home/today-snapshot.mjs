@@ -1,4 +1,5 @@
 import { pickAwaitingDecision } from "./awaiting.mjs";
+import { pickLive } from "./today-queue.mjs";
 
 /**
  * Send only what Today renders across the server/client boundary. Completed
@@ -12,6 +13,7 @@ import { pickAwaitingDecision } from "./awaiting.mjs";
 export function todaySnapshot({ applications, inbox }, scoreOf) {
   return {
     applications: pickAwaitingDecision(applications, scoreOf, Infinity),
+    live: pickLive(applications),
     inbox: inbox.map(({ url, done }) => ({ url, done })),
   };
 }

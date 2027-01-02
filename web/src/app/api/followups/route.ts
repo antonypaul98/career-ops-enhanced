@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
-import { careerOpsRoot, rootScript } from "@/lib/career-ops";
+import { careerOpsRoot, readApplications, rootScript } from "@/lib/career-ops";
 import { selectDueFollowups, pickNextUpcoming } from "@/lib/core/followup-view.mjs";
 
 export const runtime = "nodejs";
@@ -13,6 +13,11 @@ export const dynamic = "force-dynamic";
 // (entries + metadata + cadenceConfig) for the /followups tracker page.
 export async function GET(req: Request) {
   const full = new URL(req.url).searchParams.get("full") === "1";
+  // The calculator exits 1 on an empty tracker. With nothing tracked nothing can
+  // be due, so Today gets that answer instead of "could not be checked".
+  if (!full && readApplications().length === 0) {
+    return Response.json({ available: true, metadata: null, entries: [], nextUpcoming: null });
+  }
   const script = rootScript("followup-cadence");
   if (!fs.existsSync(script)) return Response.json({ available: false, metadata: null, entries: [], nextUpcoming: null });
   const stdout = await new Promise<string>((resolve) => {

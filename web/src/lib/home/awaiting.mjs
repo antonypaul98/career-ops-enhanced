@@ -4,7 +4,7 @@ import { canonStatus } from "../status-alias.mjs";
 // anyway ("Evaluated 2026-08-21") and /^evaluat/i tolerated that. canonStatus()
 // is an exact-match alias table, so the date comes off before folding —
 // otherwise this narrows the very case the existing suite already pins.
-const baseStatus = (s) => String(s ?? "").replace(/\s+\d{4}-\d{2}-\d{2}\s*$/, "").trim();
+export const baseStatus = (s) => String(s ?? "").replace(/\s+\d{4}-\d{2}-\d{2}\s*$/, "").trim();
 
 /**
  * Which scored-but-undecided applications the Today page shows, and in what
