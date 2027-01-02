@@ -25,6 +25,9 @@ Open http://localhost:3000. The app reads the career-ops checkout it lives in
 The server binds IPv4 loopback, so reach it as `localhost` or `127.0.0.1`;
 `http://[::1]:3000` has nothing listening on it.
 
+If the port is taken, `npm start` says whether Career Ops is already running there
+and how to stop it, or how to pick another port: `npm start -- -p 3001`.
+
 ## What works today
 
 - **Pipeline** — your tracker as a sortable, filterable table; status changes

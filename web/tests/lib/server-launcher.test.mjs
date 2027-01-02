@@ -21,9 +21,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import os, { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { dashboardUrl, portInUseMessage, requestedPort } from "../../src/lib/port-in-use.mjs";
 
 const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -332,6 +334,108 @@ test("a next that never finishes its open requests is still stopped", posixOnly,
   const run = await stopLauncher("SIGTERM", 'process.on("SIGTERM", () => {});console.log("ready");');
   // Then the launcher ends it after the grace, and reports what was asked for
   assert.deepEqual(run, { status: 128 + os.constants.signals.SIGTERM, nextAlive: false });
+});
+
+// --- a port somebody already has --------------------------------------------
+
+/** Run the launcher against a port `reply` is answering on, with a next that fails like the real one. */
+async function startOnTakenPort({ reply, args = [], usePortEnv = false, body = "process.exit(1);" }) {
+  const holder = createServer(reply);
+  await new Promise((resolve) => holder.listen(0, "127.0.0.1", resolve));
+  const { port } = holder.address();
+  const root = stubbedWebRoot({ body });
+  try {
+    const launcher = spawn(process.execPath, [join(root, "server.mjs"), "start", ...(usePortEnv ? [] : ["-p", String(port)]), ...args], {
+      stdio: ["ignore", "ignore", "pipe"],
+      env: { PATH: process.env.PATH, ...(usePortEnv ? { PORT: String(port) } : {}) },
+    });
+    let stderr = "";
+    launcher.stderr.on("data", (chunk) => { stderr += chunk; });
+    const status = await new Promise((resolve) => launcher.once("close", resolve));
+    return { port, status, stderr };
+  } finally {
+    holder.closeAllConnections();
+    holder.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const json = (value) => (_req, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(value)); };
+const DASHBOARD = { version: "web 0.13.0", coreVersion: "1.35.0", channel: "alpha", sha: "48b2acd1", pid: 4321 };
+
+test("a second start says the dashboard is already running, where, and how to stop it", async () => {
+  for (const usePortEnv of [false, true]) {
+    const run = await startOnTakenPort({ reply: json(DASHBOARD), usePortEnv });
+    assert.equal(run.status, 1, "it still counts as a failed start");
+    assert.match(run.stderr, /already running \(web 0\.13\.0, build 48b2acd1\)/);
+    assert.ok(run.stderr.includes(`http://localhost:${run.port}`), run.stderr);
+    assert.match(run.stderr, /just updated/);
+    assert.ok(run.stderr.includes(process.platform === "win32" ? "taskkill /T /F /PID 4321" : "kill 4321"), run.stderr);
+  }
+});
+
+test("a dashboard that does not report its process is found with a command that lists it", async () => {
+  // Given one from before /api/version carried a pid, or a pid nobody should stop
+  for (const pid of [undefined, 1, -1, "4321; rm -rf ~"]) {
+    const run = await startOnTakenPort({ reply: json({ ...DASHBOARD, pid }) });
+    assert.match(run.stderr, /already running/);
+    assert.match(run.stderr, /(kill|PID) <number>/);
+    assert.doesNotMatch(run.stderr, /rm -rf/);
+  }
+  const message = (platform) => portInUseMessage({ port: 3000, host: "127.0.0.1", dashboard: null, command: "start", platform });
+  assert.match(message("darwin"), /lsof -nP -iTCP:3000 -sTCP:LISTEN/);
+  assert.match(message("win32"), /netstat -ano \| findstr :3000/);
+  // lsof on Linux leaves next-server out of its list
+  assert.match(message("linux"), /ss -ltnp \| grep :3000/);
+});
+
+test("another program on the port is not mistaken for the dashboard, nor quoted", async () => {
+  const replies = [
+    json({ version: "web \u001b[31mrun this", coreVersion: "1" }),
+    json({ version: "1.2.3" }),
+    json(null),
+    (_req, res) => res.end("<html>hello</html>"),
+    (_req, res) => { res.writeHead(302, { location: "/elsewhere" }); res.end(); },
+  ];
+  for (const reply of replies) {
+    const run = await startOnTakenPort({ reply });
+    assert.match(run.stderr, /another program is using port/);
+    assert.ok(run.stderr.includes(`-p ${run.port === 65535 ? 3000 : run.port + 1}`), run.stderr);
+    assert.doesNotMatch(run.stderr, /already running|run this/);
+  }
+});
+
+test("a start that failed for another reason is not blamed on the port", async () => {
+  // Any other status than next's own 1, and a next that started fine
+  for (const body of ["process.exit(3);", "process.exit(0);"]) {
+    const run = await startOnTakenPort({ reply: json(DASHBOARD), body });
+    assert.doesNotMatch(run.stderr, /already running|another program/);
+  }
+  // A free port: whatever went wrong, it was not this
+  const free = await new Promise((resolve) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
+  });
+  const run = launch({ args: ["start", "-p", String(free)], body: "process.exit(1);" });
+  assert.equal(run.status, 1);
+  assert.doesNotMatch(run.stderr, /already running|another program/);
+});
+
+test("the port is read the way next reads it, and never guessed", () => {
+  const port = (extra, envPort, command = "start") => requestedPort({ command, extra, envPort });
+  assert.equal(port([]), 3000);
+  assert.equal(port([], "4000"), 4000);
+  assert.equal(port(["-p", "4100"], "4000"), 4100, "a flag beats PORT");
+  for (const extra of [["-p4100"], ["--port", "4100"], ["--port=4100"], ["-p", "1", "-p", "4100"]]) assert.equal(port(extra), 4100);
+  for (const bad of ["abc", "0", "70000", ""]) assert.equal(port(["-p", bad]), null);
+  assert.equal(port([], undefined, "dev"), null, "dev moves on to a free port by itself");
+  assert.equal(port(["-p", "4100"], undefined, "dev"), 4100);
+});
+
+test("the address offered is one a browser can open", () => {
+  assert.equal(dashboardUrl(3000, "127.0.0.1"), "http://localhost:3000");
+  assert.equal(dashboardUrl(3000, "0.0.0.0"), "http://localhost:3000");
+  assert.equal(dashboardUrl(3000, "192.168.1.50"), "http://192.168.1.50:3000");
+  assert.equal(dashboardUrl(3000, "2001:db8::1"), "http://[2001:db8::1]:3000");
 });
 
 // --- the scripts that reach it --------------------------------------------

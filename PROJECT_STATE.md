@@ -286,7 +286,13 @@ Every commit of these is on main, so they can be closed without losing work:
   and a server still busy after 10 seconds is ended. A scheduled scan that is running is not signalled.
 - Checked on Linux with the production build, including an open request and an immediate
   restart. Not tried on the Mac. A dashboard started before this fix still leaves its server
-  behind once: if the next start says the port is in use, restart the Mac or end that process.
+  behind once; the next start now says how to end it.
+- When the port is taken, `npm start` says whether Career Ops is already running there, its
+  address and build, and how to stop it, or how to use another port. Before, only Next's
+  "EADDRINUSE" text was shown. Rule: `web/src/lib/port-in-use.mjs`. The stop
+  step names the process, which `/api/version` now reports; a dashboard built before this
+  gets a command that finds it. Checked on Linux with the production build; the macOS
+  (`lsof`) and Windows commands it prints were not tried.
 - Not covered: a launcher killed with SIGKILL, and Windows.
 
 ## Version label
@@ -320,8 +326,6 @@ Every commit of these is on main, so they can be closed without losing work:
 7. Open one closed SmartRecruiters job's public record
    (`api.smartrecruiters.com/v1/companies/<company>/postings/<id>`). If it answers "not
    found", treat that as closed too, under the same guard as Workday in `openingListed`.
-8. When the dashboard cannot start because its port is taken, say so plainly and how to free
-   it. Now only Next's own "EADDRINUSE" text is shown.
 
 ## Optional, needs a free key
 

@@ -16,6 +16,7 @@ import os from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { planNextRun } from "./src/lib/bind-host.mjs";
+import { explainFailedStart } from "./src/lib/port-in-use.mjs";
 
 const requireHere = createRequire(import.meta.url);
 const [command, ...extra] = process.argv.slice(2);
@@ -118,7 +119,14 @@ child.once("error", (error) => {
 // A signalled child reports a null code. Exiting 128+signal keeps a SIGTERM
 // distinguishable from a startup failure. When the grace ran out, the signal
 // that was asked for is reported, not the SIGKILL that enforced it.
-child.once("exit", (code, signal) => {
+child.once("exit", async (code, signal) => {
+  // next reports every failed start as 1; only a taken port is explained here.
+  if (code === 1 && !stopSignal) {
+    const why = await explainFailedStart({
+      command, extra, envPort: process.env.PORT, host: plan.bindHost, platform: process.platform,
+    });
+    if (why) console.error(why);
+  }
   const reported = signal && (stopSignal ?? signal);
   process.exit(reported ? 128 + (os.constants.signals[reported] ?? 0) : code ?? 1);
 });
