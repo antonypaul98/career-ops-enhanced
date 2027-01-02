@@ -664,6 +664,31 @@ export function dropCrossSourceCopies(offers, historyText = '', today = localTod
   return offers.filter((offer) => !isCopy(offer));
 }
 
+/**
+ * The directory with each board listed once. About a third of the iCIMS names are
+ * the same board twice ("acme" and "careers-acme" are both careers-acme.icims.com),
+ * so a capped scan spent a third of its places re-reading boards. The name that
+ * also carries a fallback address is kept. Unusable names pass through unchanged.
+ * @param {string[]} list
+ * @param {(raw: string) => any} toEntry
+ * @param {Iterable<string>} [taken] addresses already read this run
+ */
+export function uniqueBoards(list, toEntry, taken = []) {
+  const done = new Set(taken);
+  const kept = new Map();
+  list.forEach((raw, i) => {
+    const entry = toEntry(raw);
+    const url = entry?.careers_url;
+    if (!url) { kept.set(i, i); return; }
+    if (done.has(url)) return;
+    const earlier = kept.get(url);
+    if (earlier === undefined || (entry.fallback_urls && !earlier.hasFallback)) {
+      kept.set(url, { i, hasFallback: Boolean(entry.fallback_urls) });
+    }
+  });
+  return [...kept.values()].map((v) => (typeof v === 'number' ? v : v.i)).sort((a, b) => a - b).map((i) => list[i]);
+}
+
 // Cap-aware company sampling. Default: the dataset's natural (alphabetical)
 // prefix. With --shuffle: a random sample of `limit` companies, so a capped
 // scan isn't always biased to the same alphabetical-first slice. Pure; returns
@@ -1293,6 +1318,10 @@ async function main() {
     savedAt: new Date().toISOString(),
   });
 
+  const allReviewed = loadReviewedEmployers();
+  const reviewedNames = new Map(Object.entries(allReviewed)
+    .flatMap(([source, rows]) => rows.map((row) => [`${source}:${boardId(row.board)}`, row.name])));
+
   // Per-job filter chain, shared by the parallel sweep, the truncation retry
   // pass (workday), and date enrichment (icims). Closure over the filters and
   // counters so both passes update the same run totals.
@@ -1320,6 +1349,9 @@ async function main() {
       if (dateClass === 'undated' && provider.enrichDate
           && titleFilter(job.title, companySlug) && locationFilter(job.location, job.url, job.title)) {
         try { await provider.enrichDate(job, ctx); } catch { /* stays undated */ }
+        // An iCIMS posting names a legal entity ("Example Administrative Services LLC");
+        // a reviewed employer keeps the name people know.
+        job.company = reviewedNames.get(`${sourceName}:${boardId(companySlug)}`) ?? job.company;
         if (!shouldContinue()) return;
         if (job.closed) continue; // the detail record says it is no longer open
         dateClass = classifyPostingDate(job, cutoff);
@@ -1342,7 +1374,6 @@ async function main() {
   // Run-level, because resolverOutage below is per-source and long out of
   // scope by the time the checkpoint's fate is decided at the end of main().
   let stoppedByOutage = false;
-  const allReviewed = loadReviewedEmployers();
   const employersChecked = [];
   const employersSilent = new Set();
 
@@ -1373,7 +1404,11 @@ async function main() {
     const pinned = reviewedEntries(reviewed, source.toEntry);
     const pinnedIds = new Set((reviewed || []).map((row) => boardId(row.board)));
     // Reposters are left out here, not in toEntry: their saved jobs are still rechecked.
-    const directory = list.filter((raw) => !pinnedIds.has(boardId(raw)) && !source.reposters?.has(boardId(raw)));
+    const directory = uniqueBoards(
+      list.filter((raw) => !pinnedIds.has(boardId(raw)) && !source.reposters?.has(boardId(raw))),
+      source.toEntry,
+      pinned.map((entry) => entry.careers_url),
+    );
     if (opts.rotate) {
       // Unusable directory rows are removed first: counted against the limit, a
       // long run of them (see WORKDAY_JUNK_TENANT_RE) would leave empty scans.

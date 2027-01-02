@@ -43,8 +43,8 @@ Every commit of these is on main, so they can be closed without losing work:
 
 ## Well-known US employers
 
-- Every US-only search and scheduled full scan now first checks 180 reviewed US
-  employers (69 Greenhouse, 17 Ashby, 22 Lever, 72 Workday), on top of the rotating
+- Every US-only search and scheduled full scan now first checks 193 reviewed US
+  employers (69 Greenhouse, 17 Ashby, 22 Lever, 72 Workday, 13 iCIMS), on top of the rotating
   slice, for the sources that are ticked. Before, each came round only once per lap
   of the directory. List and evidence: `data-static/us-employers.json`.
 - Results show the employer's real name ("Bank of America", not "ghr"). A scheduled
@@ -59,8 +59,14 @@ Every commit of these is on main, so they can be closed without losing work:
 - Added 2027-01-02: 20 on Lever, among them Veeva, Spotify, Shield AI, WHOOP, Sysdig,
   JumpCloud, AHEAD and Coalfire. Each posting was read, most from stored copies dated
   October 2026 to January 2027 or undated, so none is confirmed open. Rackspace and
-  Belvedere Trading were left out: their postings did not load. No iCIMS employer is
-  reviewed yet; that is the next gap.
+  Belvedere Trading were left out: their postings did not load.
+- Also added 2027-01-02: the first 13 on iCIMS (Atlassian, Stifel, W. R. Berkley, AmTrust,
+  Cotiviti, HealthEdge, Origami Risk, Seismic, DrFirst, GreenSky, Concora Credit, C1,
+  Western & Southern). Each posting was read from a stored copy and named a US place. Left
+  out: Hyland, One Identity and HERE (the posting read was in India), Peraton, LMI and REI
+  Systems (the postings read need a clearance), and MSCI, RealPage, Joby, ComPsych and
+  Steampunk (postings did not load). W. R. Berkley and Concora Credit said "no sponsorship"
+  on the posting read.
 - Full scans skip Jobgether's Lever account (`LEVER_REPOSTERS` in `scan-ats-full.mjs`). It
   reposts other companies' jobs without naming them, so they cannot be confirmed at the
   employer. Its jobs already in the inbox stay, and are still checked for closure.
@@ -125,6 +131,9 @@ Every commit of these is on main, so they can be closed without losing work:
 - Explore and scheduled scans now offer iCIMS (about 10,100 employer boards in the
   same public directory as the other sources). It is on for new searches. Searches
   and scans saved earlier keep their own source list: edit one and tick iCIMS.
+- The directory lists 3,249 of its 10,108 iCIMS boards twice ("acme" and "careers-acme"), so
+  a third of each scan re-read boards. Each is now read once: a lap is 6,859 boards. The
+  other directories have no such repeats.
 - iCIMS roles show the employer's name from the posting, and can be scored: the
   public link is an empty frame, so scoring reads the inner page.
 - US-only no longer drops "New Mexico", and a foreign country code in a posting
@@ -236,7 +245,7 @@ Every commit of these is on main, so they can be closed without losing work:
   work was stacked, each branch holding the one before it. In order: `fix/same-job-two-sources`,
   `feat/rippling-source`, `feat/closed-saved-smartrecruiters`, `fix/us-only-place-lists`,
   `fix/greenhouse-ashby-real-jobs`, `feat/47-more-us-employers` (all end in `-20270101`),
-  then `feat/lever-us-employers-20270102`. If one is not on main yet, open or rerun its PR before starting new work.
+  then `feat/lever-us-employers-20270102`, then `feat/icims-once-20270102`. If one is not on main yet, open or rerun its PR before starting new work.
   Merging a later one also lands the earlier ones.
 
 ## Next
